@@ -12,6 +12,7 @@
 package library
 
 import (
+	"fmt"
 	"github.com/masagroup/soft.go/ecore"
 	"strconv"
 )
@@ -142,9 +143,12 @@ func (libraryFactoryImpl *libraryFactoryImpl) createBookCategoryFromString(eData
 }
 
 func (libraryFactoryImpl *libraryFactoryImpl) convertBookCategoryToString(eDataType ecore.EDataType, instanceValue any) string {
-	bookCategory, ok := instanceValue.(BookCategory)
-	if !ok {
+	switch v := instanceValue.(type) {
+	case nil:
 		return ""
+	case BookCategory:
+		return v.ToString()
+	default:
+		return fmt.Sprint(v)
 	}
-	return bookCategory.ToString()
 }

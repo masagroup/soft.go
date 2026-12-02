@@ -374,24 +374,31 @@ func TestFactoryConvert(t *testing.T) {
 		mockEDataType.EXPECT().GetClassifierID().Return(EBIG_DECIMAL)
 		assert.Equal(t, float64(3), factory.CreateFromString(mockEDataType, "3"))
 		assert.Equal(t, float64(3.2), factory.CreateFromString(mockEDataType, "3.2"))
+		assert.Panics(t, func() { factory.CreateFromString(mockEDataType, "a") })
 		mockEDataType.AssertExpectations(t)
 	}
 	{
 		mockEDataType := NewMockEDataType(t)
 		mockEDataType.EXPECT().GetClassifierID().Return(EBIG_DECIMAL)
 		assert.Equal(t, "1.2", factory.ConvertToString(mockEDataType, float64(1.2)))
+		assert.Equal(t, "", factory.ConvertToString(mockEDataType, nil))
+		assert.Equal(t, "wrong", factory.ConvertToString(mockEDataType, "wrong"))
 		mockEDataType.AssertExpectations(t)
 	}
 	{
 		mockEDataType := NewMockEDataType(t)
 		mockEDataType.EXPECT().GetClassifierID().Return(EBIG_INTEGER)
 		assert.Equal(t, int64(3), factory.CreateFromString(mockEDataType, "3"))
+		assert.Panics(t, func() { factory.CreateFromString(mockEDataType, "a") })
+		assert.Panics(t, func() { factory.CreateFromString(mockEDataType, "") })
 		mockEDataType.AssertExpectations(t)
 	}
 	{
 		mockEDataType := NewMockEDataType(t)
 		mockEDataType.EXPECT().GetClassifierID().Return(EBIG_INTEGER)
 		assert.Equal(t, "1", factory.ConvertToString(mockEDataType, int64(1)))
+		assert.Equal(t, "", factory.ConvertToString(mockEDataType, nil))
+		assert.Equal(t, "wrong", factory.ConvertToString(mockEDataType, "wrong"))
 		mockEDataType.AssertExpectations(t)
 	}
 	{
@@ -399,6 +406,7 @@ func TestFactoryConvert(t *testing.T) {
 		mockEDataType.EXPECT().GetClassifierID().Return(EBOOLEAN)
 		assert.Equal(t, true, factory.CreateFromString(mockEDataType, "true"))
 		assert.Equal(t, false, factory.CreateFromString(mockEDataType, "false"))
+		assert.Panics(t, func() { factory.CreateFromString(mockEDataType, "") })
 		mockEDataType.AssertExpectations(t)
 	}
 	{
@@ -406,6 +414,8 @@ func TestFactoryConvert(t *testing.T) {
 		mockEDataType.EXPECT().GetClassifierID().Return(EBOOLEAN)
 		assert.Equal(t, "true", factory.ConvertToString(mockEDataType, true))
 		assert.Equal(t, "false", factory.ConvertToString(mockEDataType, false))
+		assert.Equal(t, "", factory.ConvertToString(mockEDataType, nil))
+		assert.Equal(t, "wrong", factory.ConvertToString(mockEDataType, "wrong"))
 		mockEDataType.AssertExpectations(t)
 	}
 	{
@@ -413,6 +423,7 @@ func TestFactoryConvert(t *testing.T) {
 		mockEDataType.EXPECT().GetClassifierID().Return(EBOOLEAN_OBJECT)
 		assert.Equal(t, true, factory.CreateFromString(mockEDataType, "true"))
 		assert.Equal(t, false, factory.CreateFromString(mockEDataType, "false"))
+		assert.Panics(t, func() { factory.CreateFromString(mockEDataType, "") })
 		mockEDataType.AssertExpectations(t)
 	}
 	{
@@ -420,87 +431,130 @@ func TestFactoryConvert(t *testing.T) {
 		mockEDataType.EXPECT().GetClassifierID().Return(EBOOLEAN_OBJECT)
 		assert.Equal(t, "true", factory.ConvertToString(mockEDataType, true))
 		assert.Equal(t, "false", factory.ConvertToString(mockEDataType, false))
+		assert.Equal(t, "", factory.ConvertToString(mockEDataType, nil))
+		assert.Equal(t, "wrong", factory.ConvertToString(mockEDataType, "wrong"))
 		mockEDataType.AssertExpectations(t)
 	}
 	{
 		mockEDataType := NewMockEDataType(t)
 		mockEDataType.EXPECT().GetClassifierID().Return(EBYTE)
-		assert.Equal(t, "golang\u0000", factory.CreateFromString(mockEDataType, ""))
-		assert.Equal(t, byte('a'), factory.CreateFromString(mockEDataType, "a"))
+		assert.Equal(t, byte(3), factory.CreateFromString(mockEDataType, "3"))
+		assert.Equal(t, byte(200), factory.CreateFromString(mockEDataType, "-56"))
+		assert.Equal(t, byte(200), factory.CreateFromString(mockEDataType, "200"))
+		assert.Panics(t, func() { factory.CreateFromString(mockEDataType, "") })
+		assert.Panics(t, func() { factory.CreateFromString(mockEDataType, "a") })
+		assert.Panics(t, func() { factory.CreateFromString(mockEDataType, "256") })
 		mockEDataType.AssertExpectations(t)
 	}
 	{
 		mockEDataType := NewMockEDataType(t)
 		mockEDataType.EXPECT().GetClassifierID().Return(EBYTE)
-		assert.Equal(t, "a", factory.ConvertToString(mockEDataType, byte('a')))
+		assert.Equal(t, "3", factory.ConvertToString(mockEDataType, byte(3)))
+		assert.Equal(t, "-56", factory.ConvertToString(mockEDataType, byte(200)))
+		assert.Equal(t, "", factory.ConvertToString(mockEDataType, nil))
+		assert.Equal(t, "wrong", factory.ConvertToString(mockEDataType, "wrong"))
 		mockEDataType.AssertExpectations(t)
 	}
 	{
 		mockEDataType := NewMockEDataType(t)
 		mockEDataType.EXPECT().GetClassifierID().Return(EBYTE_ARRAY)
-		assert.Equal(t, []byte("ab"), factory.CreateFromString(mockEDataType, "ab"))
+		assert.Equal(t, []byte{0xab, 0x0c}, factory.CreateFromString(mockEDataType, "abC"))
+		assert.Equal(t, []byte{}, factory.CreateFromString(mockEDataType, ""))
+		assert.Panics(t, func() { factory.CreateFromString(mockEDataType, "zz") })
 		mockEDataType.AssertExpectations(t)
 	}
 	{
 		mockEDataType := NewMockEDataType(t)
 		mockEDataType.EXPECT().GetClassifierID().Return(EBYTE_ARRAY)
-		assert.Equal(t, "ab", factory.ConvertToString(mockEDataType, []byte("ab")))
+		assert.Equal(t, "AB0C", factory.ConvertToString(mockEDataType, []byte{0xab, 0x0c}))
+		assert.Equal(t, "", factory.ConvertToString(mockEDataType, nil))
+		assert.Equal(t, "wrong", factory.ConvertToString(mockEDataType, "wrong"))
 		mockEDataType.AssertExpectations(t)
 	}
 	{
 		mockEDataType := NewMockEDataType(t)
 		mockEDataType.EXPECT().GetClassifierID().Return(EBYTE_OBJECT)
-		assert.Equal(t, "golang\u0000", factory.CreateFromString(mockEDataType, ""))
-		assert.Equal(t, byte('a'), factory.CreateFromString(mockEDataType, "a"))
+		assert.Equal(t, byte(3), factory.CreateFromString(mockEDataType, "3"))
+		assert.Equal(t, byte(200), factory.CreateFromString(mockEDataType, "-56"))
+		assert.Equal(t, byte(200), factory.CreateFromString(mockEDataType, "200"))
+		assert.Panics(t, func() { factory.CreateFromString(mockEDataType, "") })
+		assert.Panics(t, func() { factory.CreateFromString(mockEDataType, "a") })
+		assert.Panics(t, func() { factory.CreateFromString(mockEDataType, "256") })
 		mockEDataType.AssertExpectations(t)
 	}
 	{
 		mockEDataType := NewMockEDataType(t)
 		mockEDataType.EXPECT().GetClassifierID().Return(EBYTE_OBJECT)
-		assert.Equal(t, "a", factory.ConvertToString(mockEDataType, byte('a')))
+		assert.Equal(t, "3", factory.ConvertToString(mockEDataType, byte(3)))
+		assert.Equal(t, "-56", factory.ConvertToString(mockEDataType, byte(200)))
+		assert.Equal(t, "", factory.ConvertToString(mockEDataType, nil))
+		assert.Equal(t, "wrong", factory.ConvertToString(mockEDataType, "wrong"))
 		mockEDataType.AssertExpectations(t)
 	}
 	{
 		mockEDataType := NewMockEDataType(t)
 		mockEDataType.EXPECT().GetClassifierID().Return(ECHAR)
-		assert.Equal(t, "golang\u0000", factory.CreateFromString(mockEDataType, ""))
+		assert.Equal(t, byte('a'), factory.CreateFromString(mockEDataType, "97"))
 		assert.Equal(t, byte('a'), factory.CreateFromString(mockEDataType, "a"))
+		assert.Equal(t, byte(0xe9), factory.CreateFromString(mockEDataType, "é"))
+		assert.Panics(t, func() { factory.CreateFromString(mockEDataType, "") })
+		assert.Panics(t, func() { factory.CreateFromString(mockEDataType, "256") })
+		assert.Panics(t, func() { factory.CreateFromString(mockEDataType, "Ā") })
 		mockEDataType.AssertExpectations(t)
 	}
 	{
 		mockEDataType := NewMockEDataType(t)
 		mockEDataType.EXPECT().GetClassifierID().Return(ECHAR)
-		assert.Equal(t, "a", factory.ConvertToString(mockEDataType, byte('a')))
+		assert.Equal(t, "97", factory.ConvertToString(mockEDataType, byte('a')))
+		assert.Equal(t, "233", factory.ConvertToString(mockEDataType, byte(233)))
+		assert.Equal(t, "", factory.ConvertToString(mockEDataType, nil))
+		assert.Equal(t, "wrong", factory.ConvertToString(mockEDataType, "wrong"))
 		mockEDataType.AssertExpectations(t)
 	}
 	{
 		mockEDataType := NewMockEDataType(t)
 		mockEDataType.EXPECT().GetClassifierID().Return(ECHARACTER_OBJECT)
-		assert.Equal(t, "golang\u0000", factory.CreateFromString(mockEDataType, ""))
+		assert.Equal(t, byte('a'), factory.CreateFromString(mockEDataType, "97"))
 		assert.Equal(t, byte('a'), factory.CreateFromString(mockEDataType, "a"))
+		assert.Equal(t, byte(0xe9), factory.CreateFromString(mockEDataType, "é"))
+		assert.Panics(t, func() { factory.CreateFromString(mockEDataType, "") })
+		assert.Panics(t, func() { factory.CreateFromString(mockEDataType, "256") })
+		assert.Panics(t, func() { factory.CreateFromString(mockEDataType, "Ā") })
 		mockEDataType.AssertExpectations(t)
 	}
 	{
 		mockEDataType := NewMockEDataType(t)
 		mockEDataType.EXPECT().GetClassifierID().Return(ECHARACTER_OBJECT)
-		assert.Equal(t, "a", factory.ConvertToString(mockEDataType, byte('a')))
+		assert.Equal(t, "97", factory.ConvertToString(mockEDataType, byte('a')))
+		assert.Equal(t, "233", factory.ConvertToString(mockEDataType, byte(233)))
+		assert.Equal(t, "", factory.ConvertToString(mockEDataType, nil))
+		assert.Equal(t, "wrong", factory.ConvertToString(mockEDataType, "wrong"))
 		mockEDataType.AssertExpectations(t)
 	}
 	{
 		mockEDataType := NewMockEDataType(t)
 		mockEDataType.EXPECT().GetClassifierID().Return(EDATE)
-		date := factory.CreateFromString(mockEDataType, "2007-06-02T10:26:13.000Z")
 		expected := time.Date(2007, time.June, 2, 10, 26, 13, 0, time.UTC)
-		assert.Equal(t, &expected, date)
+		assert.Equal(t, &expected, factory.CreateFromString(mockEDataType, "2007-06-02T10:26:13.000Z"))
+		for _, literal := range []string{"2007-06-02T12:26:13+02:00", "2007-06-02T12:26:13.000+0200", "2007-06-02T10:26:13"} {
+			date, _ := factory.CreateFromString(mockEDataType, literal).(*time.Time)
+			if assert.NotNil(t, date, literal) {
+				assert.True(t, expected.Equal(*date), literal)
+			}
+		}
+		assert.Equal(t, (*time.Time)(nil), factory.CreateFromString(mockEDataType, ""))
+		assert.Panics(t, func() { factory.CreateFromString(mockEDataType, "a") })
 		mockEDataType.AssertExpectations(t)
 	}
 	{
 		mockEDataType := NewMockEDataType(t)
 		mockEDataType.EXPECT().GetClassifierID().Return(EDATE)
-		date := time.Date(2020, time.May, 12, 17, 33, 10, 770000000, time.UTC)
-		dateStr := factory.ConvertToString(mockEDataType, &date)
-		expected := "2020-05-12T17:33:10.77Z"
-		assert.Equal(t, expected, dateStr)
+		date := time.Date(2020, time.May, 12, 19, 33, 10, 770000000, time.FixedZone("", 2*60*60))
+		assert.Equal(t, "2020-05-12T17:33:10.770Z", factory.ConvertToString(mockEDataType, &date))
+		assert.Equal(t, "2020-05-12T17:33:10.770Z", factory.ConvertToString(mockEDataType, date))
+		assert.Equal(t, "", factory.ConvertToString(mockEDataType, (*time.Time)(nil)))
+		assert.Equal(t, "", factory.ConvertToString(mockEDataType, nil))
+		assert.Equal(t, "wrong", factory.ConvertToString(mockEDataType, "wrong"))
 		mockEDataType.AssertExpectations(t)
 	}
 	{
@@ -508,12 +562,15 @@ func TestFactoryConvert(t *testing.T) {
 		mockEDataType.EXPECT().GetClassifierID().Return(EDOUBLE)
 		assert.Equal(t, float64(3), factory.CreateFromString(mockEDataType, "3"))
 		assert.Equal(t, float64(3.2), factory.CreateFromString(mockEDataType, "3.2"))
+		assert.Panics(t, func() { factory.CreateFromString(mockEDataType, "a") })
 		mockEDataType.AssertExpectations(t)
 	}
 	{
 		mockEDataType := NewMockEDataType(t)
 		mockEDataType.EXPECT().GetClassifierID().Return(EDOUBLE)
 		assert.Equal(t, "1.2", factory.ConvertToString(mockEDataType, float64(1.2)))
+		assert.Equal(t, "", factory.ConvertToString(mockEDataType, nil))
+		assert.Equal(t, "wrong", factory.ConvertToString(mockEDataType, "wrong"))
 		mockEDataType.AssertExpectations(t)
 	}
 	{
@@ -521,12 +578,15 @@ func TestFactoryConvert(t *testing.T) {
 		mockEDataType.EXPECT().GetClassifierID().Return(EDOUBLE_OBJECT)
 		assert.Equal(t, float64(3), factory.CreateFromString(mockEDataType, "3"))
 		assert.Equal(t, float64(3.2), factory.CreateFromString(mockEDataType, "3.2"))
+		assert.Panics(t, func() { factory.CreateFromString(mockEDataType, "a") })
 		mockEDataType.AssertExpectations(t)
 	}
 	{
 		mockEDataType := NewMockEDataType(t)
 		mockEDataType.EXPECT().GetClassifierID().Return(EDOUBLE_OBJECT)
 		assert.Equal(t, "1.2", factory.ConvertToString(mockEDataType, float64(1.2)))
+		assert.Equal(t, "", factory.ConvertToString(mockEDataType, nil))
+		assert.Equal(t, "wrong", factory.ConvertToString(mockEDataType, "wrong"))
 		mockEDataType.AssertExpectations(t)
 	}
 	{
@@ -534,12 +594,15 @@ func TestFactoryConvert(t *testing.T) {
 		mockEDataType.EXPECT().GetClassifierID().Return(EFLOAT)
 		assert.Equal(t, float32(3), factory.CreateFromString(mockEDataType, "3"))
 		assert.Equal(t, float32(3.2), factory.CreateFromString(mockEDataType, "3.2"))
+		assert.Panics(t, func() { factory.CreateFromString(mockEDataType, "a") })
 		mockEDataType.AssertExpectations(t)
 	}
 	{
 		mockEDataType := NewMockEDataType(t)
 		mockEDataType.EXPECT().GetClassifierID().Return(EFLOAT)
 		assert.Equal(t, "1.2", factory.ConvertToString(mockEDataType, float32(1.2)))
+		assert.Equal(t, "", factory.ConvertToString(mockEDataType, nil))
+		assert.Equal(t, "wrong", factory.ConvertToString(mockEDataType, "wrong"))
 		mockEDataType.AssertExpectations(t)
 	}
 	{
@@ -547,36 +610,47 @@ func TestFactoryConvert(t *testing.T) {
 		mockEDataType.EXPECT().GetClassifierID().Return(EFLOAT_OBJECT)
 		assert.Equal(t, float32(3), factory.CreateFromString(mockEDataType, "3"))
 		assert.Equal(t, float32(3.2), factory.CreateFromString(mockEDataType, "3.2"))
+		assert.Panics(t, func() { factory.CreateFromString(mockEDataType, "a") })
 		mockEDataType.AssertExpectations(t)
 	}
 	{
 		mockEDataType := NewMockEDataType(t)
 		mockEDataType.EXPECT().GetClassifierID().Return(EFLOAT_OBJECT)
 		assert.Equal(t, "1.2", factory.ConvertToString(mockEDataType, float32(1.2)))
+		assert.Equal(t, "", factory.ConvertToString(mockEDataType, nil))
+		assert.Equal(t, "wrong", factory.ConvertToString(mockEDataType, "wrong"))
 		mockEDataType.AssertExpectations(t)
 	}
 	{
 		mockEDataType := NewMockEDataType(t)
 		mockEDataType.EXPECT().GetClassifierID().Return(EINT)
 		assert.Equal(t, int(3), factory.CreateFromString(mockEDataType, "3"))
+		assert.Panics(t, func() { factory.CreateFromString(mockEDataType, "a") })
+		assert.Panics(t, func() { factory.CreateFromString(mockEDataType, "") })
 		mockEDataType.AssertExpectations(t)
 	}
 	{
 		mockEDataType := NewMockEDataType(t)
 		mockEDataType.EXPECT().GetClassifierID().Return(EINT)
 		assert.Equal(t, "1", factory.ConvertToString(mockEDataType, int(1)))
+		assert.Equal(t, "", factory.ConvertToString(mockEDataType, nil))
+		assert.Equal(t, "wrong", factory.ConvertToString(mockEDataType, "wrong"))
 		mockEDataType.AssertExpectations(t)
 	}
 	{
 		mockEDataType := NewMockEDataType(t)
 		mockEDataType.EXPECT().GetClassifierID().Return(EINTEGER_OBJECT)
 		assert.Equal(t, int(3), factory.CreateFromString(mockEDataType, "3"))
+		assert.Panics(t, func() { factory.CreateFromString(mockEDataType, "a") })
+		assert.Panics(t, func() { factory.CreateFromString(mockEDataType, "") })
 		mockEDataType.AssertExpectations(t)
 	}
 	{
 		mockEDataType := NewMockEDataType(t)
 		mockEDataType.EXPECT().GetClassifierID().Return(EINTEGER_OBJECT)
 		assert.Equal(t, "1", factory.ConvertToString(mockEDataType, int(1)))
+		assert.Equal(t, "", factory.ConvertToString(mockEDataType, nil))
+		assert.Equal(t, "wrong", factory.ConvertToString(mockEDataType, "wrong"))
 		mockEDataType.AssertExpectations(t)
 	}
 	{
@@ -604,48 +678,64 @@ func TestFactoryConvert(t *testing.T) {
 		mockEDataType := NewMockEDataType(t)
 		mockEDataType.EXPECT().GetClassifierID().Return(ELONG)
 		assert.Equal(t, int64(3), factory.CreateFromString(mockEDataType, "3"))
+		assert.Panics(t, func() { factory.CreateFromString(mockEDataType, "a") })
+		assert.Panics(t, func() { factory.CreateFromString(mockEDataType, "") })
 		mockEDataType.AssertExpectations(t)
 	}
 	{
 		mockEDataType := NewMockEDataType(t)
 		mockEDataType.EXPECT().GetClassifierID().Return(ELONG)
 		assert.Equal(t, "1", factory.ConvertToString(mockEDataType, int64(1)))
+		assert.Equal(t, "", factory.ConvertToString(mockEDataType, nil))
+		assert.Equal(t, "wrong", factory.ConvertToString(mockEDataType, "wrong"))
 		mockEDataType.AssertExpectations(t)
 	}
 	{
 		mockEDataType := NewMockEDataType(t)
 		mockEDataType.EXPECT().GetClassifierID().Return(ELONG_OBJECT)
 		assert.Equal(t, int(3), factory.CreateFromString(mockEDataType, "3"))
+		assert.Panics(t, func() { factory.CreateFromString(mockEDataType, "a") })
+		assert.Panics(t, func() { factory.CreateFromString(mockEDataType, "") })
 		mockEDataType.AssertExpectations(t)
 	}
 	{
 		mockEDataType := NewMockEDataType(t)
 		mockEDataType.EXPECT().GetClassifierID().Return(ELONG_OBJECT)
 		assert.Equal(t, "1", factory.ConvertToString(mockEDataType, int(1)))
+		assert.Equal(t, "", factory.ConvertToString(mockEDataType, nil))
+		assert.Equal(t, "wrong", factory.ConvertToString(mockEDataType, "wrong"))
 		mockEDataType.AssertExpectations(t)
 	}
 	{
 		mockEDataType := NewMockEDataType(t)
 		mockEDataType.EXPECT().GetClassifierID().Return(ESHORT)
 		assert.Equal(t, int16(3), factory.CreateFromString(mockEDataType, "3"))
+		assert.Panics(t, func() { factory.CreateFromString(mockEDataType, "a") })
+		assert.Panics(t, func() { factory.CreateFromString(mockEDataType, "") })
 		mockEDataType.AssertExpectations(t)
 	}
 	{
 		mockEDataType := NewMockEDataType(t)
 		mockEDataType.EXPECT().GetClassifierID().Return(ESHORT)
 		assert.Equal(t, "1", factory.ConvertToString(mockEDataType, int16(1)))
+		assert.Equal(t, "", factory.ConvertToString(mockEDataType, nil))
+		assert.Equal(t, "wrong", factory.ConvertToString(mockEDataType, "wrong"))
 		mockEDataType.AssertExpectations(t)
 	}
 	{
 		mockEDataType := NewMockEDataType(t)
 		mockEDataType.EXPECT().GetClassifierID().Return(ESHORT_OBJECT)
 		assert.Equal(t, int16(3), factory.CreateFromString(mockEDataType, "3"))
+		assert.Panics(t, func() { factory.CreateFromString(mockEDataType, "a") })
+		assert.Panics(t, func() { factory.CreateFromString(mockEDataType, "") })
 		mockEDataType.AssertExpectations(t)
 	}
 	{
 		mockEDataType := NewMockEDataType(t)
 		mockEDataType.EXPECT().GetClassifierID().Return(ESHORT_OBJECT)
 		assert.Equal(t, "1", factory.ConvertToString(mockEDataType, int16(1)))
+		assert.Equal(t, "", factory.ConvertToString(mockEDataType, nil))
+		assert.Equal(t, "wrong", factory.ConvertToString(mockEDataType, "wrong"))
 		mockEDataType.AssertExpectations(t)
 	}
 	{
@@ -658,6 +748,8 @@ func TestFactoryConvert(t *testing.T) {
 		mockEDataType := NewMockEDataType(t)
 		mockEDataType.EXPECT().GetClassifierID().Return(ESTRING)
 		assert.Equal(t, "test", factory.ConvertToString(mockEDataType, "test"))
+		assert.Equal(t, "", factory.ConvertToString(mockEDataType, nil))
+		assert.Equal(t, "1", factory.ConvertToString(mockEDataType, 1))
 		mockEDataType.AssertExpectations(t)
 	}
 }

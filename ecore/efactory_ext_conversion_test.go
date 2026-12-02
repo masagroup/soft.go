@@ -19,9 +19,10 @@ func newConversionDataType(instanceTypeName string) (EFactory, EDataType) {
 
 func TestEFactoryExt_ByteArrayRoundTrip(t *testing.T) {
 	eFactory, eDataType := newConversionDataType("[]byte")
-	value := eFactory.CreateFromString(eDataType, "abc")
+	// hexadecimal, as EMF: raw bytes are not valid XML
+	value := eFactory.CreateFromString(eDataType, "616263")
 	assert.Equal(t, []byte("abc"), value)
-	assert.Equal(t, "abc", eFactory.ConvertToString(eDataType, value))
+	assert.Equal(t, "616263", eFactory.ConvertToString(eDataType, value))
 }
 
 // an invalid literal panics, as EMF throws, instead of becoming a zero value

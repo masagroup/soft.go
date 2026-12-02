@@ -16,6 +16,7 @@ import (
 	"github.com/masagroup/soft.go/ecore"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"github.com/vmihailenco/msgpack/v5"
 )
 
 // a package found by fuzzing: its class Item is among its own super types
@@ -88,4 +89,56 @@ func TestBinaryDecoder_SuperTypesDiamond(t *testing.T) {
 	ePackage := eResource.GetContents().Get(0).(ecore.EPackage)
 	c := ePackage.GetEClassifier("c").(ecore.EClass)
 	assert.Equal(t, 3, c.GetEAllAttributes().Size())
+}
+
+// encodeValues returns the signature and the version of a binary resource followed by values
+func encodeValues(t *testing.T, values ...any) []byte {
+	var buffer bytes.Buffer
+	e := msgpack.NewEncoder(&buffer)
+	for _, value := range append([]any{binarySignature, binaryVersion}, values...) {
+		require.NoError(t, e.Encode(value))
+	}
+	return buffer.Bytes()
+}
+
+// the first EPackage of an input: id 0, package 0 (ns uri, no uri), class 0 "EPackage"
+var firstEPackage = []any{0, 0, ecore.NS_URI, -1, 0, "EPackage"}
+
+// a containment cycle in the input (a package among its own sub packages, directly or not) is
+// refused: the walks of the resource would never end
+func TestBinaryDecoder_ContainmentCycle(t *testing.T) {
+	for name, values := range map[string][]any{
+		// 1 root: the package, its feature 1 "eSubPackages" holds 1 object, itself; end of its features
+		"self": append(append([]any{1}, firstEPackage...), 1, "eSubPackages", 1, 0, 0),
+		// 1 root: the package a, eSubPackages holds a new package b (id 1, package 0, class 0) whose
+		// eSubPackages (feature 1, known) holds a; end of the features of b, then of a
+		"two": append(append([]any{1}, firstEPackage...), 1, "eSubPackages", 1, 1, 0, 0, 1, 1, 0, 0, 0),
+	} {
+		t.Run(name, func(t *testing.T) {
+			eResource := ecore.NewEResourceSetImpl().CreateResource(ecore.NewURI("file:///cycle.bin"))
+			NewDecoder(eResource, bytes.NewReader(encodeValues(t, values...)), nil).DecodeResource()
+			require.False(t, eResource.GetErrors().Empty())
+			assert.Contains(t, eResource.GetErrors().Get(0).(ecore.EDiagnostic).GetMessage(), "invalid containment")
+			assert.True(t, eResource.GetContents().Empty())
+		})
+		t.Run(name+" object", func(t *testing.T) {
+			eResource := ecore.NewEResourceSetImpl().CreateResource(ecore.NewURI("file:///cycle.bin"))
+			// DecodeObject reads one object, without the number of roots
+			_, err := NewDecoder(eResource, bytes.NewReader(encodeValues(t, values[1:]...)), nil).DecodeObject()
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), "invalid containment")
+		})
+	}
+}
+
+// an object decoded before, then set in a containment feature, is moved, not refused
+func TestBinaryDecoder_ContainmentOfDecodedObject(t *testing.T) {
+	// 2 roots: the package a; then the package b whose eSubPackages holds a (id 0, decoded before)
+	data := encodeValues(t, append(append([]any{2}, firstEPackage...), 0, 1, 0, 0, 1, "eSubPackages", 1, 0, 0)...)
+	eResource := ecore.NewEResourceSetImpl().CreateResource(ecore.NewURI("file:///move.bin"))
+	NewDecoder(eResource, bytes.NewReader(data), nil).DecodeResource()
+	require.True(t, eResource.GetErrors().Empty(), "%v", eResource.GetErrors().ToArray())
+	b := eResource.GetContents().Get(eResource.GetContents().Size() - 1).(ecore.EPackage)
+	require.Equal(t, 1, b.GetESubPackages().Size())
+	assert.Equal(t, b, b.GetESubPackages().Get(0).(ecore.EPackage).GetESuperPackage())
 }

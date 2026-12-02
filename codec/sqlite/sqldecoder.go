@@ -170,7 +170,7 @@ func (d *sqlDecoder) decodeSchema(schemaOptions []sqlSchemaOption) error {
 	// properties
 	properties, err := d.decodeProperties()
 	if err != nil {
-		return nil
+		return err
 	}
 
 	// object id column name
@@ -277,6 +277,14 @@ func (d *sqlDecoder) decodeClass(id int64) (*sqlDecoderClassData, error) {
 
 }
 
+// create returns a new object of the class, or an error if the class can't have instances
+func (c *sqlDecoderClassData) create() (ecore.EObject, error) {
+	if c.eClass.IsAbstract() || c.eClass.IsInterface() {
+		return nil, fmt.Errorf("unable to create an object of class '%s': the class is abstract", c.eClass.GetName())
+	}
+	return c.eFactory.Create(c.eClass), nil
+}
+
 func (d *sqlDecoder) getDecoderClassData(eClass ecore.EClass) *sqlDecoderClassData {
 	classData, isClassData := d.classDataMap[eClass]
 	if !isClassData {
@@ -332,7 +340,9 @@ func (d *sqlDecoder) decodeObject(id int64) (ecore.EObject, error) {
 		}
 
 		// create object
-		eObject = classData.eFactory.Create(classData.eClass)
+		if eObject, err = classData.create(); err != nil {
+			return nil, err
+		}
 
 		// register its id
 		if d.objectIDManager != nil {
@@ -462,11 +472,17 @@ func (d *sqlDecoder) decodeFeatureValue(featureData *sqlFeatureSchema, value any
 					return d.decodeObject(sqlID)
 				} else {
 					// string is an uri
-					proxyURI := ecore.NewURI(v)
+					proxyURI, err := ecore.ParseURI(v)
+					if err != nil {
+						return nil, fmt.Errorf("invalid uri '%s' of a reference: %w", v, err)
+					}
 					resolvedURI := d.resolveURI(proxyURI)
-					// create proxy
+					// create proxy : the database has no class for it, it is the type of the reference
 					eFeature := featureData.feature
-					eClass := eFeature.GetEType().(ecore.EClass)
+					eClass, _ := eFeature.GetEType().(ecore.EClass)
+					if eClass == nil || eClass.IsAbstract() || eClass.IsInterface() {
+						return nil, fmt.Errorf("unable to create the proxy '%s' of reference '%s': its type is not a concrete class", v, eFeature.GetName())
+					}
 					eFactory := ecore.GetRegistryFactory(d.packageRegistry, eClass.GetEPackage())
 					eObject := eFactory.Create(eClass)
 					eObjectInternal := eObject.(ecore.EObjectInternal)
@@ -638,6 +654,9 @@ type Decoder struct {
 
 const SQLITE_MAX_ALLOCATION_SIZE = 2147483391
 
+// sqliteHeaderSize is the size of the header of a sqlite database file
+const sqliteHeaderSize = 100
+
 func newMemoryConnectionPool(dbName string, tmpPath string, r io.Reader) (*sqlitex.Pool, error) {
 	// create a memory connection
 	var connSrc *sqlite.Conn
@@ -647,6 +666,11 @@ func newMemoryConnectionPool(dbName string, tmpPath string, r io.Reader) (*sqlit
 		bytes, err := io.ReadAll(r)
 		if err != nil {
 			return nil, err
+		}
+
+		// a database starts with a header of 100 bytes
+		if len(bytes) < sqliteHeaderSize {
+			return nil, fmt.Errorf("invalid database: %d bytes, less than the %d bytes of its header", len(bytes), sqliteHeaderSize)
 		}
 
 		// set journal mode as rolling back ( WAL is not supported )
@@ -1038,7 +1062,10 @@ func (d *Decoder) decodeObjects() error {
 				}
 
 				// create & register object
-				eObject := classData.eFactory.Create(classData.eClass)
+				eObject, err := classData.create()
+				if err != nil {
+					return err
+				}
 				d.sqlIDManager.SetObjectID(eObject, sqlObjectID)
 
 				// set its id
@@ -1088,7 +1115,7 @@ func (d *Decoder) decodeFeatures() error {
 		}
 	}
 	// one task per class, writing its setters in its own slot
-	setters := make([][]func(), len(classes))
+	setters := make([][]featureSetter, len(classes))
 	decoding := make([]*promise.Promise[any], 0, len(classes))
 	for task, eClass := range classes {
 		decoding = append(decoding, promise.NewWithPool(func(resolve func(any), reject func(error)) {
@@ -1107,17 +1134,77 @@ func (d *Decoder) decodeFeatures() error {
 			return err
 		}
 	}
+	// a containment cycle is refused before setting anything : the walks up the containers of
+	// its objects would never end
+	if err := checkContainment(setters); err != nil {
+		return err
+	}
 	// set the features
 	for _, classSetters := range setters {
-		for _, set := range classSetters {
-			set()
+		for _, setter := range classSetters {
+			setter.set()
+		}
+	}
+	return nil
+}
+
+// featureSetter sets a feature of a decoded object
+type featureSetter struct {
+	set       func()
+	container ecore.EObject   // the object whose containment feature is set
+	contents  []ecore.EObject // the objects it contains then
+}
+
+// newFeatureSetter returns the setter of the value of a feature of an object
+func newFeatureSetter(eObject ecore.EObject, feature ecore.EStructuralFeature, set func(), values ...any) featureSetter {
+	setter := featureSetter{set: set}
+	if eReference, _ := feature.(ecore.EReference); eReference != nil && eReference.IsContainment() {
+		setter.container = eObject
+		for _, value := range values {
+			if eObject, _ := value.(ecore.EObject); eObject != nil {
+				setter.contents = append(setter.contents, eObject)
+			}
+		}
+	}
+	return setter
+}
+
+// checkContainment returns an error if the containment features set by setters, in their order,
+// lead to an object contained in itself or in one of its descendants. The decoded objects have
+// no container before : the container of an object is the last one setting it in its contents.
+func checkContainment(setters [][]featureSetter) error {
+	containers := map[ecore.EObject]ecore.EObject{}
+	for _, classSetters := range setters {
+		for _, setter := range classSetters {
+			for _, eObject := range setter.contents {
+				containers[eObject] = setter.container
+			}
+		}
+	}
+	const (
+		visiting = 1 // a container of the object being visited
+		visited  = 2
+	)
+	states := make(map[ecore.EObject]int, len(containers))
+	var path []ecore.EObject
+	for eObject := range containers {
+		path = path[:0]
+		for current := eObject; current != nil && states[current] == 0; current = containers[current] {
+			states[current] = visiting
+			path = append(path, current)
+			if container := containers[current]; container != nil && states[container] == visiting {
+				return fmt.Errorf("invalid containment: an object of class '%s' is contained in itself or in one of its descendants", container.EClass().GetName())
+			}
+		}
+		for _, visitedObject := range path {
+			states[visitedObject] = visited
 		}
 	}
 	return nil
 }
 
 // decodeClassFeatures decodes the features of a class : it returns the functions setting them
-func (d *Decoder) decodeClassFeatures(eClass ecore.EClass) (setters []func(), err error) {
+func (d *Decoder) decodeClassFeatures(eClass ecore.EClass) (setters []featureSetter, err error) {
 	classSchema := d.schema.getClassSchema(eClass)
 	columnFeatures := []*sqlFeatureSchema{}
 	for _, featureData := range classSchema.features {
@@ -1132,7 +1219,7 @@ func (d *Decoder) decodeClassFeatures(eClass ecore.EClass) (setters []func(), er
 	return d.decodeColumnFeatures(classSchema.table, columnFeatures, setters)
 }
 
-func (d *Decoder) decodeColumnFeatures(table *sqlTable, columnFeatures []*sqlFeatureSchema, setters []func()) ([]func(), error) {
+func (d *Decoder) decodeColumnFeatures(table *sqlTable, columnFeatures []*sqlFeatureSchema, setters []featureSetter) ([]featureSetter, error) {
 	if len(columnFeatures) == 0 {
 		return setters, nil
 	}
@@ -1157,7 +1244,7 @@ func (d *Decoder) decodeColumnFeatures(table *sqlTable, columnFeatures []*sqlFea
 					// so use default value
 					if columnValue != nil {
 						feature := columnData.feature
-						setters = append(setters, func() { eObject.ESet(feature, columnValue) })
+						setters = append(setters, newFeatureSetter(eObject, feature, func() { eObject.ESet(feature, columnValue) }, columnValue))
 					}
 				}
 				return nil
@@ -1168,7 +1255,7 @@ func (d *Decoder) decodeColumnFeatures(table *sqlTable, columnFeatures []*sqlFea
 	return setters, nil
 }
 
-func (d *Decoder) decodeTableFeature(table *sqlTable, tableFeature *sqlFeatureSchema, setters []func()) ([]func(), error) {
+func (d *Decoder) decodeTableFeature(table *sqlTable, tableFeature *sqlFeatureSchema, setters []featureSetter) ([]featureSetter, error) {
 	column := sqlEscapeIdentifier(table.columns[len(table.columns)-1].columnName)
 	query := table.selectQuery([]string{table.keyName(), column}, "", table.keyName()+" ASC, idx ASC")
 	feature := tableFeature.feature
@@ -1214,17 +1301,17 @@ func (d *Decoder) decodeTableFeature(table *sqlTable, tableFeature *sqlFeatureSc
 }
 
 // decodeFeatureList returns the function adding values to the list feature of an object
-func (d *Decoder) decodeFeatureList(objectID int64, feature ecore.EStructuralFeature, values []any) (func(), error) {
+func (d *Decoder) decodeFeatureList(objectID int64, feature ecore.EStructuralFeature, values []any) (featureSetter, error) {
 	eObject, _ := d.sqlIDManager.GetObjectFromID(objectID)
 	if eObject == nil {
-		return nil, fmt.Errorf("unable to find object with id '%v'", objectID)
+		return featureSetter{}, fmt.Errorf("unable to find object with id '%v'", objectID)
 	}
-	return func() {
+	return newFeatureSetter(eObject, feature, func() {
 		if len(values) > 0 {
 			eList := eObject.EGetResolve(feature, false).(ecore.EList)
 			eList.AddAll(ecore.NewImmutableEList(values))
 		}
-	}, nil
+	}, values...), nil
 }
 
 func (d *Decoder) addError(err error) {

@@ -98,6 +98,7 @@ func TestCirculatingItemESetFromID(t *testing.T) {
 		mockValue := NewMockBorrower(t)
 		l := ecore.NewImmutableEList([]any{mockValue})
 		mockValue.EXPECT().EIsProxy().Return(false).Once()
+		mockValue.EXPECT().EDerivedFeatureID(GetPackage().GetBorrower(), BORROWER__BORROWED).Return(BORROWER__BORROWED).Once()
 		mockValue.EXPECT().EInverseAdd(o, BORROWER__BORROWED, mock.Anything).Return(nil).Once()
 
 		// set list with new contents
@@ -166,6 +167,7 @@ func TestCirculatingItemEBasicInverseRemove(t *testing.T) {
 	{
 		// initialize list with a mock object
 		mockObject := NewMockBorrower(t)
+		mockObject.EXPECT().EDerivedFeatureID(GetPackage().GetBorrower(), BORROWER__BORROWED).Return(BORROWER__BORROWED).Once()
 		mockObject.EXPECT().EInverseAdd(o, BORROWER__BORROWED, mock.Anything).Return(nil).Once()
 
 		l := o.GetBorrowers()

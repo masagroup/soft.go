@@ -79,7 +79,7 @@ func (e *EReferenceImpl) GetEOpposite() EReference {
 		if newEOpposite != oldEOpposite {
 			e.eOpposite = newEOpposite
 			if e.ENotificationRequired() {
-				e.ENotify(NewNotificationByFeatureID(e, RESOLVE, EREFERENCE__EOPPOSITE, oldEOpposite, newEOpposite, NO_INDEX))
+				e.ENotify(NewNotificationByFeatureID(e.AsEObject(), RESOLVE, EREFERENCE__EOPPOSITE, oldEOpposite, newEOpposite, NO_INDEX))
 			}
 		}
 	}

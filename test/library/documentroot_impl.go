@@ -66,7 +66,7 @@ func (d *documentRootImpl) SetLibrary(newLibrary Library) {
 	if newLibrary != d.library {
 		var notifications ecore.ENotificationChain
 		if oldLibraryInternal, _ := d.library.(ecore.EObjectInternal); oldLibraryInternal != nil {
-			notifications = oldLibraryInternal.EInverseRemove(d, ecore.EOPPOSITE_FEATURE_BASE-DOCUMENT_ROOT__LIBRARY, notifications)
+			notifications = oldLibraryInternal.EInverseRemove(d.AsEObject(), ecore.EOPPOSITE_FEATURE_BASE-DOCUMENT_ROOT__LIBRARY, notifications)
 		}
 		if newLibraryInternal, _ := newLibrary.(ecore.EObjectInternal); newLibraryInternal != nil {
 			notifications = newLibraryInternal.EInverseAdd(d.AsEObject(), ecore.EOPPOSITE_FEATURE_BASE-DOCUMENT_ROOT__LIBRARY, notifications)

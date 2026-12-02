@@ -18,10 +18,12 @@ type basicEObjectList struct {
 	inverseFeatureID int
 	// the opposite of a dynamic feature, nil for a generated list (see inverseFeatureIDOf)
 	oppositeReference EReference
-	containment       bool
-	inverse           bool
-	opposite          bool
-	proxies           bool
+	// the class declaring the opposite of a generated list, read at its first inverse call
+	oppositeClass EClass
+	containment   bool
+	inverse       bool
+	opposite      bool
+	proxies       bool
 }
 
 func NewBasicEObjectList(owner EObjectInternal, featureID int, inverseFeatureID int, containment, inverse, opposite, proxies, unset bool) *basicEObjectList {
@@ -123,15 +125,37 @@ func (list *basicEObjectList) resolveProxy(eObject EObject) EObject {
 
 // inverseFeatureIDOf returns the ID of the opposite in the class of internal. inverseFeatureID is
 // its ID in the class declaring it, which differs in a class inheriting it from a super type other
-// than its first one. The list of a dynamic feature knows its opposite and maps it; a generated
-// list has its IDs only (and its classes may not be built yet, while their package initializes).
+// than its first one. The list of a dynamic feature knows its opposite and maps it. A generated
+// list has its IDs only, its classes may not be built yet when it is created (while their package
+// initializes): it reads the class declaring the opposite at its first inverse call, and the
+// other end maps the ID with EDerivedFeatureID, as EMF passes that class to eInverseAdd.
 func (list *basicEObjectList) inverseFeatureIDOf(internal EObjectInternal) int {
 	if list.oppositeReference != nil {
 		if featureID := internal.EClass().GetFeatureID(list.oppositeReference); featureID != -1 {
 			return featureID
 		}
+		return list.inverseFeatureID
+	}
+	if oppositeClass := list.getOppositeClass(); oppositeClass != nil {
+		return internal.EDerivedFeatureID(oppositeClass, list.inverseFeatureID)
 	}
 	return list.inverseFeatureID
+}
+
+// getOppositeClass returns the class declaring the opposite of a generated list, nil while the
+// ecore package builds: the classes of its objects are not readable then, and no class of the
+// ecore package inherits another one from a super type other than its first one
+func (list *basicEObjectList) getOppositeClass() EClass {
+	if list.oppositeClass == nil && ecorePackageReady.Load() {
+		if eClass := list.owner.EClass(); eClass != nil {
+			if eReference, _ := eClass.GetEStructuralFeature(list.featureID).(EReference); eReference != nil {
+				if eOpposite := eReference.GetEOpposite(); eOpposite != nil {
+					list.oppositeClass = eOpposite.GetEContainingClass()
+				}
+			}
+		}
+	}
+	return list.oppositeClass
 }
 
 func (list *basicEObjectList) InverseAdd(object any, notifications ENotificationChain) ENotificationChain {

@@ -78,7 +78,7 @@ func (e *EGenericTypeImpl) GetEClassifier() EClassifier {
 		if newEClassifier != oldEClassifier {
 			e.eClassifier = newEClassifier
 			if e.ENotificationRequired() {
-				e.ENotify(NewNotificationByFeatureID(e, RESOLVE, EGENERIC_TYPE__ECLASSIFIER, oldEClassifier, newEClassifier, NO_INDEX))
+				e.ENotify(NewNotificationByFeatureID(e.AsEObject(), RESOLVE, EGENERIC_TYPE__ECLASSIFIER, oldEClassifier, newEClassifier, NO_INDEX))
 			}
 		}
 	}
@@ -108,7 +108,7 @@ func (e *EGenericTypeImpl) SetELowerBound(newELowerBound EGenericType) {
 	if newELowerBound != e.eLowerBound {
 		var notifications ENotificationChain
 		if oldELowerBoundInternal, _ := e.eLowerBound.(EObjectInternal); oldELowerBoundInternal != nil {
-			notifications = oldELowerBoundInternal.EInverseRemove(e, EOPPOSITE_FEATURE_BASE-EGENERIC_TYPE__ELOWER_BOUND, notifications)
+			notifications = oldELowerBoundInternal.EInverseRemove(e.AsEObject(), EOPPOSITE_FEATURE_BASE-EGENERIC_TYPE__ELOWER_BOUND, notifications)
 		}
 		if newELowerBoundInternal, _ := newELowerBound.(EObjectInternal); newELowerBoundInternal != nil {
 			notifications = newELowerBoundInternal.EInverseAdd(e.AsEObject(), EOPPOSITE_FEATURE_BASE-EGENERIC_TYPE__ELOWER_BOUND, notifications)
@@ -143,7 +143,7 @@ func (e *EGenericTypeImpl) GetERawType() EClassifier {
 		if newERawType != oldERawType {
 			e.eRawType = newERawType
 			if e.ENotificationRequired() {
-				e.ENotify(NewNotificationByFeatureID(e, RESOLVE, EGENERIC_TYPE__ERAW_TYPE, oldERawType, newERawType, NO_INDEX))
+				e.ENotify(NewNotificationByFeatureID(e.AsEObject(), RESOLVE, EGENERIC_TYPE__ERAW_TYPE, oldERawType, newERawType, NO_INDEX))
 			}
 		}
 	}
@@ -186,7 +186,7 @@ func (e *EGenericTypeImpl) SetEUpperBound(newEUpperBound EGenericType) {
 	if newEUpperBound != e.eUpperBound {
 		var notifications ENotificationChain
 		if oldEUpperBoundInternal, _ := e.eUpperBound.(EObjectInternal); oldEUpperBoundInternal != nil {
-			notifications = oldEUpperBoundInternal.EInverseRemove(e, EOPPOSITE_FEATURE_BASE-EGENERIC_TYPE__EUPPER_BOUND, notifications)
+			notifications = oldEUpperBoundInternal.EInverseRemove(e.AsEObject(), EOPPOSITE_FEATURE_BASE-EGENERIC_TYPE__EUPPER_BOUND, notifications)
 		}
 		if newEUpperBoundInternal, _ := newEUpperBound.(EObjectInternal); newEUpperBoundInternal != nil {
 			notifications = newEUpperBoundInternal.EInverseAdd(e.AsEObject(), EOPPOSITE_FEATURE_BASE-EGENERIC_TYPE__EUPPER_BOUND, notifications)

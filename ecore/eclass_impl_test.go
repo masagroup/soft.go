@@ -260,6 +260,7 @@ func TestEClassESetFromID(t *testing.T) {
 		// list with a value
 		mockValue := NewMockEOperation(t)
 		l := NewImmutableEList([]any{mockValue})
+		mockValue.EXPECT().EDerivedFeatureID(GetPackage().GetEOperation(), EOPERATION__ECONTAINING_CLASS).Return(EOPERATION__ECONTAINING_CLASS).Once()
 		mockValue.EXPECT().EInverseAdd(o, EOPERATION__ECONTAINING_CLASS, mock.Anything).Return(nil).Once()
 
 		// set list with new contents
@@ -273,6 +274,7 @@ func TestEClassESetFromID(t *testing.T) {
 		// list with a value
 		mockValue := NewMockEStructuralFeature(t)
 		l := NewImmutableEList([]any{mockValue})
+		mockValue.EXPECT().EDerivedFeatureID(GetPackage().GetEStructuralFeature(), ESTRUCTURAL_FEATURE__ECONTAINING_CLASS).Return(ESTRUCTURAL_FEATURE__ECONTAINING_CLASS).Once()
 		mockValue.EXPECT().EInverseAdd(o, ESTRUCTURAL_FEATURE__ECONTAINING_CLASS, mock.Anything).Return(nil).Once()
 
 		// set list with new contents
@@ -410,6 +412,7 @@ func TestEClassEBasicInverseRemove(t *testing.T) {
 	{
 		// initialize list with a mock object
 		mockObject := NewMockEOperation(t)
+		mockObject.EXPECT().EDerivedFeatureID(GetPackage().GetEOperation(), EOPERATION__ECONTAINING_CLASS).Return(EOPERATION__ECONTAINING_CLASS).Once()
 		mockObject.EXPECT().EInverseAdd(o, EOPERATION__ECONTAINING_CLASS, mock.Anything).Return(nil).Once()
 
 		l := o.GetEOperations()
@@ -425,6 +428,7 @@ func TestEClassEBasicInverseRemove(t *testing.T) {
 	{
 		// initialize list with a mock object
 		mockObject := NewMockEStructuralFeature(t)
+		mockObject.EXPECT().EDerivedFeatureID(GetPackage().GetEStructuralFeature(), ESTRUCTURAL_FEATURE__ECONTAINING_CLASS).Return(ESTRUCTURAL_FEATURE__ECONTAINING_CLASS).Once()
 		mockObject.EXPECT().EInverseAdd(o, ESTRUCTURAL_FEATURE__ECONTAINING_CLASS, mock.Anything).Return(nil).Once()
 
 		l := o.GetEStructuralFeatures()

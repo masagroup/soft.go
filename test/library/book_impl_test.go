@@ -93,6 +93,7 @@ func TestBookAuthorSet(t *testing.T) {
 
 	// first value
 	mockValue1 := NewMockWriter(t)
+	mockValue1.EXPECT().EDerivedFeatureID(GetPackage().GetWriter(), WRITER__BOOKS).Return(WRITER__BOOKS).Once()
 	mockValue1.EXPECT().EInverseAdd(o, WRITER__BOOKS, nil).Return(nil).Once()
 	mockAdapter.EXPECT().NotifyChanged(mock.Anything).Once()
 	o.SetAuthor(mockValue1)
@@ -100,7 +101,9 @@ func TestBookAuthorSet(t *testing.T) {
 
 	// second value
 	mockValue2 := NewMockWriter(t)
+	mockValue1.EXPECT().EDerivedFeatureID(GetPackage().GetWriter(), WRITER__BOOKS).Return(WRITER__BOOKS).Once()
 	mockValue1.EXPECT().EInverseRemove(o, WRITER__BOOKS, nil).Return(nil).Once()
+	mockValue2.EXPECT().EDerivedFeatureID(GetPackage().GetWriter(), WRITER__BOOKS).Return(WRITER__BOOKS).Once()
 	mockValue2.EXPECT().EInverseAdd(o, WRITER__BOOKS, nil).Return(nil).Once()
 	mockAdapter.EXPECT().NotifyChanged(mock.Anything).Once()
 	o.SetAuthor(mockValue2)
@@ -241,11 +244,13 @@ func TestBookESetFromID(t *testing.T) {
 	assert.Panics(t, func() { o.ESetFromID(-1, nil) })
 	{
 		mockValue := NewMockWriter(t)
+		mockValue.EXPECT().EDerivedFeatureID(GetPackage().GetWriter(), WRITER__BOOKS).Return(WRITER__BOOKS).Once()
 		mockValue.EXPECT().EInverseAdd(o, WRITER__BOOKS, nil).Return(nil).Once()
 		o.ESetFromID(BOOK__AUTHOR, mockValue)
 		assert.Equal(t, mockValue, o.EGetFromID(BOOK__AUTHOR, false))
 		mock.AssertExpectationsForObjects(t, mockValue)
 
+		mockValue.EXPECT().EDerivedFeatureID(GetPackage().GetWriter(), WRITER__BOOKS).Return(WRITER__BOOKS).Once()
 		mockValue.EXPECT().EInverseRemove(o, WRITER__BOOKS, nil).Return(nil).Once()
 		o.ESetFromID(BOOK__AUTHOR, nil)
 		mock.AssertExpectationsForObjects(t, mockValue)
@@ -359,6 +364,7 @@ func TestBookEBasicInverseAdd(t *testing.T) {
 
 		mockObject2 := NewMockWriter(t)
 		mockObject2.EXPECT().EIsProxy().Return(false)
+		mockObject.EXPECT().EDerivedFeatureID(GetPackage().GetWriter(), WRITER__BOOKS).Return(WRITER__BOOKS).Once()
 		mockObject.EXPECT().EInverseRemove(o, WRITER__BOOKS, nil).Return(nil).Once()
 		o.EBasicInverseAdd(mockObject2, BOOK__AUTHOR, nil)
 		assert.Equal(t, mockObject2, o.GetAuthor())

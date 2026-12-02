@@ -134,6 +134,7 @@ func TestLibraryParentBranchSet(t *testing.T) {
 	// set with the mock value
 	mockValue := NewMockLibrary(t)
 	mockResource := ecore.NewMockEResource(t)
+	mockValue.EXPECT().EDerivedFeatureID(GetPackage().GetLibrary(), LIBRARY__BRANCHES).Return(LIBRARY__BRANCHES).Once()
 	mockValue.EXPECT().EInverseAdd(o, LIBRARY__BRANCHES, nil).Return(nil).Once()
 	mockValue.EXPECT().EResource().Return(mockResource).Once()
 	mockResource.EXPECT().Attached(o).Once()
@@ -152,6 +153,7 @@ func TestLibraryParentBranchSet(t *testing.T) {
 	mockValue.EXPECT().EClass().Return(GetPackage().GetLibrary()).Once()
 	mockValue.EXPECT().EInverseRemove(o, LIBRARY__BRANCHES, nil).Return(nil).Once()
 	mockValue.EXPECT().EResource().Return(mockResource).Once()
+	mockValue2.EXPECT().EDerivedFeatureID(GetPackage().GetLibrary(), LIBRARY__BRANCHES).Return(LIBRARY__BRANCHES).Once()
 	mockValue2.EXPECT().EInverseAdd(o, LIBRARY__BRANCHES, nil).Return(nil).Once()
 	mockValue2.EXPECT().EResource().Return(mockResource2).Once()
 	mockResource.EXPECT().Detached(o).Once()
@@ -311,6 +313,7 @@ func TestLibraryESetFromID(t *testing.T) {
 		// list with a value
 		mockValue := NewMockLibrary(t)
 		l := ecore.NewImmutableEList([]any{mockValue})
+		mockValue.EXPECT().EDerivedFeatureID(GetPackage().GetLibrary(), LIBRARY__PARENT_BRANCH).Return(LIBRARY__PARENT_BRANCH).Once()
 		mockValue.EXPECT().EInverseAdd(o, LIBRARY__PARENT_BRANCH, mock.Anything).Return(nil).Once()
 
 		// set list with new contents
@@ -342,6 +345,7 @@ func TestLibraryESetFromID(t *testing.T) {
 		mockValue := NewMockLibrary(t)
 		mockValue.EXPECT().EIsProxy().Return(false).Once()
 		mockValue.EXPECT().EResource().Return(nil).Once()
+		mockValue.EXPECT().EDerivedFeatureID(GetPackage().GetLibrary(), LIBRARY__BRANCHES).Return(LIBRARY__BRANCHES).Once()
 		mockValue.EXPECT().EInverseAdd(o, LIBRARY__BRANCHES, nil).Return(nil).Once()
 		o.ESetFromID(LIBRARY__PARENT_BRANCH, mockValue)
 		assert.Equal(t, mockValue, o.EGetFromID(LIBRARY__PARENT_BRANCH, false))
@@ -543,6 +547,7 @@ func TestLibraryEBasicInverseRemove(t *testing.T) {
 	{
 		// initialize list with a mock object
 		mockObject := NewMockLibrary(t)
+		mockObject.EXPECT().EDerivedFeatureID(GetPackage().GetLibrary(), LIBRARY__PARENT_BRANCH).Return(LIBRARY__PARENT_BRANCH).Once()
 		mockObject.EXPECT().EInverseAdd(o, LIBRARY__PARENT_BRANCH, mock.Anything).Return(nil).Once()
 
 		l := o.GetBranches()

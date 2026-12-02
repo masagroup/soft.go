@@ -75,14 +75,14 @@ func (e *EFactoryImpl) SetEPackage(newEPackage EPackage) {
 			notifications = e.EBasicRemoveFromContainer(notifications)
 		}
 		if newEPackageInternal, _ := newEPackage.(EObjectInternal); newEPackageInternal != nil {
-			notifications = newEPackageInternal.EInverseAdd(e.AsEObject(), EPACKAGE__EFACTORY_INSTANCE, notifications)
+			notifications = newEPackageInternal.EInverseAdd(e.AsEObject(), OppositeFeatureID(newEPackageInternal, func() EClass { return GetPackage().GetEPackage() }, EPACKAGE__EFACTORY_INSTANCE), notifications)
 		}
 		notifications = e.asBasics().basicSetEPackage(newEPackage, notifications)
 		if notifications != nil {
 			notifications.Dispatch()
 		}
 	} else if e.ENotificationRequired() {
-		e.ENotify(NewNotificationByFeatureID(e, SET, EFACTORY__EPACKAGE, newEPackage, newEPackage, NO_INDEX))
+		e.ENotify(NewNotificationByFeatureID(e.AsEObject(), SET, EFACTORY__EPACKAGE, newEPackage, newEPackage, NO_INDEX))
 	}
 }
 

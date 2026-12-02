@@ -134,6 +134,7 @@ func TestEOperationESetFromID(t *testing.T) {
 		// list with a value
 		mockValue := NewMockEParameter(t)
 		l := NewImmutableEList([]any{mockValue})
+		mockValue.EXPECT().EDerivedFeatureID(GetPackage().GetEParameter(), EPARAMETER__EOPERATION).Return(EPARAMETER__EOPERATION).Once()
 		mockValue.EXPECT().EInverseAdd(o, EPARAMETER__EOPERATION, mock.Anything).Return(nil).Once()
 
 		// set list with new contents
@@ -240,6 +241,7 @@ func TestEOperationEBasicInverseRemove(t *testing.T) {
 	{
 		// initialize list with a mock object
 		mockObject := NewMockEParameter(t)
+		mockObject.EXPECT().EDerivedFeatureID(GetPackage().GetEParameter(), EPARAMETER__EOPERATION).Return(EPARAMETER__EOPERATION).Once()
 		mockObject.EXPECT().EInverseAdd(o, EPARAMETER__EOPERATION, mock.Anything).Return(nil).Once()
 
 		l := o.GetEParameters()

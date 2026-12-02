@@ -75,6 +75,7 @@ func TestWriterESetFromID(t *testing.T) {
 		mockValue := NewMockBook(t)
 		l := ecore.NewImmutableEList([]any{mockValue})
 		mockValue.EXPECT().EIsProxy().Return(false).Once()
+		mockValue.EXPECT().EDerivedFeatureID(GetPackage().GetBook(), BOOK__AUTHOR).Return(BOOK__AUTHOR).Once()
 		mockValue.EXPECT().EInverseAdd(o, BOOK__AUTHOR, mock.Anything).Return(nil).Once()
 
 		// set list with new contents
@@ -137,6 +138,7 @@ func TestWriterEBasicInverseRemove(t *testing.T) {
 	{
 		// initialize list with a mock object
 		mockObject := NewMockBook(t)
+		mockObject.EXPECT().EDerivedFeatureID(GetPackage().GetBook(), BOOK__AUTHOR).Return(BOOK__AUTHOR).Once()
 		mockObject.EXPECT().EInverseAdd(o, BOOK__AUTHOR, mock.Anything).Return(nil).Once()
 
 		l := o.GetBooks()

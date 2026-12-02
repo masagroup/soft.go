@@ -100,6 +100,85 @@ func TestBinaryDecoder_ExtensionLength(t *testing.T) {
 	}
 }
 
+// a byte array announcing 2 or 4 GiB is refused, or read as far as the input goes, without
+// allocating its announced length: in the signature, the first bytes of every input
+func TestBinaryDecoder_HugeSignature(t *testing.T) {
+	for name, data := range map[string][]byte{
+		"bin32": {msgpcode.Bin32, 0x7f, 0xff, 0xff, 0xff},
+		"str32": {msgpcode.Str32, 0xff, 0xff, 0xff, 0xff},
+	} {
+		for kind, r := range map[string]func() io.Reader{
+			"known length":   func() io.Reader { return bytes.NewReader(data) },
+			"unknown length": func() io.Reader { return opaqueReader{bytes.NewReader(data)} },
+		} {
+			t.Run(name+" "+kind, func(t *testing.T) {
+				var errors ecore.EList
+				assertSmallAllocation(t, func() { errors = decodeErrors(r(), nil) })
+				require.False(t, errors.Empty())
+				assert.Contains(t, errors.Get(0).(ecore.EDiagnostic).GetMessage(), "invalid signature")
+			})
+		}
+	}
+}
+
+// the same for a byte array read by decodeBytes (a byte array feature) and for an object id of
+// type bin
+func TestBinaryDecoder_HugeBytes(t *testing.T) {
+	data := []byte{msgpcode.Bin32, 0x7f, 0xff, 0xff, 0xff, 1, 2, 3}
+	for kind, r := range map[string]func() io.Reader{
+		"known length":   func() io.Reader { return bytes.NewReader(data) },
+		"unknown length": func() io.Reader { return opaqueReader{bytes.NewReader(data)} },
+	} {
+		t.Run("bytes "+kind, func(t *testing.T) {
+			d := NewDecoder(ecore.NewEResourceImpl(), r(), nil)
+			var err error
+			assertSmallAllocation(t, func() { _, err = d.decodeBytes() })
+			require.Error(t, err)
+		})
+		t.Run("object id "+kind, func(t *testing.T) {
+			d := NewDecoder(ecore.NewEResourceImpl(), r(), nil)
+			var err error
+			assertSmallAllocation(t, func() { _, err = d.decodeInterface() })
+			require.Error(t, err)
+		})
+	}
+}
+
+// byte arrays longer than the step of readBytes, nil and empty ones are read back whole, whether
+// the decoder knows the length of the input or not
+func TestBinaryDecoder_Bytes(t *testing.T) {
+	long := make([]byte, 3*maxBytesPreallocation+5)
+	for i := range long {
+		long[i] = byte(i)
+	}
+	for name, value := range map[string][]byte{"long": long, "empty": {}, "nil": nil} {
+		var buffer bytes.Buffer
+		require.NoError(t, msgpack.NewEncoder(&buffer).EncodeBytes(value))
+		data := buffer.Bytes()
+		for kind, r := range map[string]func() io.Reader{
+			"known length":   func() io.Reader { return bytes.NewReader(data) },
+			"unknown length": func() io.Reader { return opaqueReader{bytes.NewReader(data)} },
+		} {
+			t.Run(name+" "+kind, func(t *testing.T) {
+				d := NewDecoder(ecore.NewEResourceImpl(), r(), nil)
+				b, err := d.decodeBytes()
+				require.NoError(t, err)
+				assert.Equal(t, value, b)
+			})
+		}
+	}
+}
+
+// an object id of type bin is still read as bytes
+func TestBinaryDecoder_ObjectIDBytes(t *testing.T) {
+	var buffer bytes.Buffer
+	require.NoError(t, msgpack.NewEncoder(&buffer).EncodeBytes([]byte{1, 2, 3}))
+	d := NewDecoder(ecore.NewEResourceImpl(), bytes.NewReader(buffer.Bytes()), nil)
+	id, err := d.decodeInterface()
+	require.NoError(t, err)
+	assert.Equal(t, []byte{1, 2, 3}, id)
+}
+
 // newChain returns a resource of depth objects, each one containing the next
 func newChain(t *testing.T, depth int) []byte {
 	f := ecore.GetFactory()

@@ -500,13 +500,24 @@ func (r *EResourceImpl) LoadWithReader(rd io.Reader, options map[string]any) {
 			if r.warnings != nil {
 				r.warnings.Clear()
 			}
-			ri.DoLoad(decoder)
+			r.doLoadRecovering(ri, decoder)
 			if n != nil {
 				n.Dispatch()
 			}
 			r.isLoading = false
 		}
 	}
+}
+
+// doLoadRecovering loads the resource with decoder: a panic of the decoder, on an input it does not
+// expect, is an error of the resource instead of a crash of the program loading it
+func (r *EResourceImpl) doLoadRecovering(ri EResourceInternal, decoder EDecoder) {
+	defer func() {
+		if recovered := recover(); recovered != nil {
+			r.GetErrors().Add(NewEDiagnosticImpl(fmt.Sprintf("Unable to load '%s': %v", r.uriString(), recovered), r.uriString(), 0, 0))
+		}
+	}()
+	ri.DoLoad(decoder)
 }
 
 func (r *EResourceImpl) DoLoad(decoder EDecoder) {

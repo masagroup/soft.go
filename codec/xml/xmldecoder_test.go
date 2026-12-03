@@ -75,6 +75,39 @@ func TestXMLDecoder_DecodeObject(t *testing.T) {
 	assert.True(t, eResource.GetErrors().Empty())
 }
 
+// DecodeObject returns the root with OPTION_DEFERRED_ROOT_ATTACHMENT too, and resolves the fragment
+// paths of the document in the tree of that root, which is in no resource: with the option it
+// returned nil and added the root to the resource, and every reference by fragment path was an
+// unresolved reference, so the output of EncodeObject did not decode (audit F11).
+func TestXMLDecoder_DecodeObjectReferences(t *testing.T) {
+	m := newLibraryModel()
+	expected := decodeResource(t, m.newResourceSet().CreateResource(ecore.NewURI("file:///library.xml")), libraryDocument, nil)
+	for _, options := range []map[string]any{
+		nil,
+		{OPTION_DEFERRED_ROOT_ATTACHMENT: true},
+		{OPTION_DEFERRED_REFERENCE_RESOLUTION: true},
+	} {
+		eResource := m.newResourceSet().CreateResource(ecore.NewURI("file:///library.xml"))
+		library, err := NewDecoder(eResource, strings.NewReader(libraryDocument), options).DecodeObject()
+		require.NoError(t, err, options)
+		require.NotNil(t, library, options)
+		assert.True(t, eResource.GetContents().Empty(), options)
+		assert.Nil(t, library.EResource(), options)
+		assert.True(t, ecore.Equals(expected, library), options)
+		books := library.EGet(m.books).(ecore.EList)
+		assert.Same(t, books.Get(1), library.EGet(m.best), options)
+	}
+
+	// the output of EncodeObject of an object in no resource
+	library := expected
+	ecore.Remove(library)
+	var w strings.Builder
+	require.NoError(t, NewEncoder(m.newResourceSet().CreateResource(ecore.NewURI("file:///library.xml")), &w, nil).EncodeObject(library))
+	decoded, err := NewDecoder(m.newResourceSet().CreateResource(ecore.NewURI("file:///library.xml")), strings.NewReader(w.String()), nil).DecodeObject()
+	require.NoError(t, err)
+	assert.True(t, ecore.Equals(library, decoded))
+}
+
 func TestXMLDecoder_Errors(t *testing.T) {
 	m := newLibraryModel()
 	for _, test := range []struct {

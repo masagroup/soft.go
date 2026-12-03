@@ -91,6 +91,13 @@ type Decoder struct {
 	elements               []string
 	simpleFeatures         map[ecore.EClass]ecore.EStructuralFeature
 	isSuppressDocumentRoot bool
+	// isDecodeObject tells that DecodeObject decodes the document: its root is in no resource
+	isDecodeObject bool
+	// objectRoot is the root DecodeObject decodes: the fragment paths of the document are resolved
+	// in its tree
+	objectRoot ecore.EObject
+	// invalidProxy is the object whose href is not a uri, not kept by the element that created it
+	invalidProxy ecore.EObject
 	// ids are the ids of the objects of the document set by SetObjectID (xmi:id): its references by id
 	// resolve with them, without an object id manager
 	ids               map[string]ecore.EObject
@@ -125,7 +132,8 @@ func NewDecoder(resource ecore.EResource, r io.Reader, options map[string]any) *
 	l.prefixesToURI = make(map[string]string)
 	l.spacesToFactories = make(map[string]ecore.EFactory)
 	l.simpleFeatures = make(map[ecore.EClass]ecore.EStructuralFeature)
-	l.notFeatures = append(l.notFeatures, xml.Name{Space: xsiURI, Local: typeAttrib}, xml.Name{Space: xsiURI, Local: schemaLocationAttrib}, xml.Name{Space: xsiURI, Local: noNamespaceSchemaLocationAttrib})
+	// xsi:nil too: EMF's SAXXMLHandler.handleObjectAttribs sets no feature of an xsi attribute
+	l.notFeatures = append(l.notFeatures, xml.Name{Space: xsiURI, Local: typeAttrib}, xml.Name{Space: xsiURI, Local: schemaLocationAttrib}, xml.Name{Space: xsiURI, Local: noNamespaceSchemaLocationAttrib}, xml.Name{Space: xsiURI, Local: nilAttrib})
 	l.options = options
 	if options != nil {
 		l.idAttributeName, _ = options[OPTION_ID_ATTRIBUTE_NAME].(string)
@@ -170,7 +178,11 @@ func (l *Decoder) DecodeResource() {
 	l.decodeTopObject()
 }
 
+// DecodeObject decodes the root of the document, in no resource, and returns it with the first
+// error. The fragment paths of the document ("//@books.0", "/0/@books.0") are resolved in the tree
+// of that root, as EncodeObject writes them for an object in no resource.
 func (l *Decoder) DecodeObject() (eObject ecore.EObject, err error) {
+	l.isDecodeObject = true
 	l.attachFn = func(o ecore.EObject) {
 		if eObject == nil {
 			eObject = o
@@ -263,8 +275,10 @@ func (l *Decoder) endElement(_ xml.EndElement) {
 
 	// end of the document
 	if len(l.elements) == 0 {
+		// attached as the roots that are not deferred: DecodeObject returns its root, not added to
+		// the resource (audit F11)
 		for _, deferred := range l.deferred {
-			l.resource.GetContents().Add(deferred)
+			l.attachFn(deferred)
 		}
 		l.handleReferences()
 		if err := checkSuperTypes(l.subClasses); err != nil {
@@ -377,6 +391,9 @@ func (l *Decoder) processElement(space string, local string) {
 		}
 		eObject := l.createTopObject(space, local)
 		if eObject != nil {
+			if l.isDecodeObject && l.objectRoot == nil {
+				l.objectRoot = eObject
+			}
 			if l.deferred != nil {
 				l.deferred = append(l.deferred, eObject)
 			} else {
@@ -495,8 +512,18 @@ func (l *Decoder) createObjectFromFeatureType(eObject ecore.EObject, eFeature ec
 				eFactory = ePackage.GetEFactoryInstance()
 			}
 			eResult = l.createObjectWithFactory(eFactory, eType, true)
+			// a type the factory cannot create (an abstract class) is reported, as EMF's
+			// createObjectFromFeatureType calls validateCreateObjectFromFactory (audit F09)
+			if eResult == nil {
+				typeName := eType.GetName()
+				if l.extendedMetaData != nil {
+					typeName = l.extendedMetaData.GetName(eType)
+				}
+				l.validateObject(eResult, ePackage.GetNsURI(), typeName)
+			}
 		}
 	}
+	eResult = l.keptObject(eResult)
 	if eResult != nil {
 		l.setFeatureValue(eObject, eFeature, eResult, -1)
 	}
@@ -524,6 +551,7 @@ func (l *Decoder) createObjectFromTypeName(eObject ecore.EObject, qname string, 
 	eType := l.getType(eFactory.GetEPackage(), local)
 	eResult := l.createObjectWithFactory(eFactory, eType, true)
 	l.validateObject(eResult, space, local)
+	eResult = l.keptObject(eResult)
 	if eResult != nil {
 		l.setFeatureValue(eObject, eFeature, eResult, -1)
 	}
@@ -540,10 +568,16 @@ func (l *Decoder) handleFeature(space string, local string) {
 		eFeature := l.getFeature(eObject, space, local)
 		if eFeature != nil {
 			if featureKind := l.getLoadFeatureKind(eFeature); featureKind == xlfkSingle || featureKind == xlfkMany {
-				l.textBuilder = &strings.Builder{}
+				if l.isNull() {
+					// as EMF's XMLHandler.handleFeature, which reads no text for an xsi:nil element:
+					// the feature is set to nil, or nil is added to its list (audit F08)
+					l.setFeatureValue(eObject, eFeature, nil, -1)
+				} else {
+					l.textBuilder = &strings.Builder{}
+				}
 				l.types = append(l.types, eFeature)
 				l.objects = append(l.objects, nil)
-			} else if l.GetAttributeValue(xsiURI, nilAttrib) == "true" {
+			} else if l.isNull() {
 				// An unsettable object feature set to nil, as the encoder writes it: no object is
 				// created, and a placeholder keeps the stack of objects in step with the elements.
 				if !eFeature.IsMany() {
@@ -571,6 +605,16 @@ func (l *Decoder) handleFeature(space string, local string) {
 		l.handleUnknownFeature(local)
 	}
 
+}
+
+// isNull returns whether the element has xsi:nil set to a true xsd:boolean ("true" or "1"), as EMF's
+// XMLHandler.isNull.
+func (l *Decoder) isNull() bool {
+	switch strings.TrimSpace(l.GetAttributeValue(xsiURI, nilAttrib)) {
+	case "true", "1":
+		return true
+	}
+	return false
 }
 
 // appendLoaded adds a decoded value to a many-valued feature without the duplicate scan, which
@@ -839,6 +883,8 @@ func (l *Decoder) setValueFromId(eObject ecore.EObject, eReference ecore.ERefere
 	mustAddOrNotOppositeIsMany := false
 	isFirstID := true
 	position := 0
+	// an invalid href has no position, and the value is not an empty list
+	hasInvalid := false
 	references := []xmlReference{}
 	// an empty value has no id : an empty list
 	tokens := strings.Fields(ids)
@@ -849,6 +895,13 @@ func (l *Decoder) setValueFromId(eObject ecore.EObject, eReference ecore.ERefere
 			if index == 0 {
 				id = id[1:]
 			} else {
+				if _, err := ecore.ParseURI(id); err != nil {
+					// no proxy for an href that is not a uri (audit F18)
+					l.invalidHref(id, err)
+					hasInvalid = true
+					qName = ""
+					continue
+				}
 				oldAttributes := l.setAttributes(nil)
 				var eProxy ecore.EObject
 				if len(qName) == 0 {
@@ -904,17 +957,41 @@ func (l *Decoder) setValueFromId(eObject ecore.EObject, eReference ecore.ERefere
 		position++
 	}
 
-	if position == 0 {
+	if position == 0 && !hasInvalid {
 		l.setFeatureValue(eObject, eReference, nil, -2)
 	} else {
 		l.references = append(l.references, references...)
 	}
 }
 
+// invalidHref reports an href that is not a uri.
+func (l *Decoder) invalidHref(href string, err error) {
+	l.decodeError(fmt.Sprintf("Invalid href '%s': %v", href, err))
+}
+
+// keptObject returns eObject, created for an element, or nil when its href is not a uri: it is
+// not a proxy, and is not kept.
+func (l *Decoder) keptObject(eObject ecore.EObject) ecore.EObject {
+	if eObject != nil && eObject == l.invalidProxy {
+		l.invalidProxy = nil
+		return nil
+	}
+	return eObject
+}
+
+// handleProxy sets the proxy uri of eProxy to the uri id, resolved against the uri of the resource.
+// An id that is not a uri is reported, and eProxy recorded as invalidProxy.
 func (l *Decoder) handleProxy(eProxy ecore.EObject, id string) {
+	uri, err := ecore.ParseURI(id)
+	if err != nil {
+		// as EMF's URI.createURI throws on an invalid uri: reported, and the object created for
+		// the href is not kept (audit F18)
+		l.invalidHref(id, err)
+		l.invalidProxy = eProxy
+		return
+	}
 	resourceURI := l.resource.GetURI()
-	uri, ok := ecore.ParseURI(id)
-	if ok != nil || resourceURI == nil {
+	if resourceURI == nil {
 		return
 	}
 	// resolve reference uri
@@ -1144,7 +1221,34 @@ func (l *Decoder) getEObject(id string) ecore.EObject {
 	if eObject := l.ids[id]; eObject != nil {
 		return eObject
 	}
+	// the root DecodeObject decodes is in no resource: a fragment path is resolved in its tree, as
+	// the resource would resolve it with that root as its first one (audit F11)
+	if l.objectRoot != nil && strings.HasPrefix(id, "/") {
+		if eObject := getObjectByPath(l.objectRoot, id); eObject != nil {
+			return eObject
+		}
+	}
 	return l.resource.GetEObject(id)
+}
+
+// getObjectByPath returns the object of the fragment path in the tree of root, the first root of the
+// path ("//@books.0" or "/0/@books.0"), or nil.
+func getObjectByPath(root ecore.EObject, path string) ecore.EObject {
+	segments := strings.Split(path, "/")[1:]
+	if segments[0] != "" && segments[0] != "0" {
+		return nil
+	}
+	eObject := root
+	for _, segment := range segments[1:] {
+		internal, _ := eObject.(ecore.EObjectInternal)
+		if internal == nil {
+			return nil
+		}
+		if eObject = internal.EObjectForFragmentSegment(segment); eObject == nil {
+			return nil
+		}
+	}
+	return eObject
 }
 
 // SetInterfaces sets the object whose DecoderHooks the decoder calls: a decoder embedding

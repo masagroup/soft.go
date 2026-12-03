@@ -37,3 +37,61 @@ func TestXMLDecoder_NilElement(t *testing.T) {
 	require.Equal(t, 1, favorites.Size())
 	assert.Same(t, books.Get(0), favorites.Get(0))
 }
+
+// The encoder declares the xsi prefix of the xsi:nil elements it writes: it wrote xsi:nil without
+// declaring xsi, a document no conforming parser reads, and the decoder reported "Feature nil not
+// found" for each (audit F08).
+func TestXMLEncoder_NilDeclaresXSI(t *testing.T) {
+	m := newLibraryModel()
+	library := m.create(m.library, "l")
+	library.ESet(m.optional, nil)
+	library.ESet(m.maybe, nil)
+	r := m.newResourceSet().CreateResource(ecore.NewURI("file:///library.xml"))
+	r.GetContents().Add(library)
+	var w strings.Builder
+	NewEncoder(r, &w, nil).EncodeResource()
+	require.True(t, r.GetErrors().Empty(), diagnosticError(r.GetErrors()))
+	assert.Contains(t, w.String(), `xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"`)
+
+	decoded := decodeWithErrors(t, m, w.String(), nil)
+	require.True(t, decoded.GetErrors().Empty(), diagnosticError(decoded.GetErrors()))
+	loaded := decoded.GetContents().Get(0).(ecore.EObject)
+	assert.True(t, loaded.EIsSet(m.optional))
+	assert.Nil(t, loaded.EGet(m.optional))
+	assert.True(t, loaded.EIsSet(m.maybe))
+	assert.Nil(t, loaded.EGet(m.maybe))
+}
+
+// An xsi:nil element of a data type feature sets it to nil, or adds nil to a list, as EMF's
+// XMLHandler reads no text for it: the value was created from the empty text. xsi:nil="false" is
+// not a feature: it was reported as "Feature nil not found" (audit F08).
+func TestXMLDecoder_NilDataTypeElement(t *testing.T) {
+	m := newLibraryModel()
+	// an unsettable attribute of a data type without default value keeps nil as a value
+	opaque := ecore.GetFactory().CreateEDataType()
+	opaque.SetName("Opaque")
+	m.ePackage.GetEClassifiers().Add(opaque)
+	note := ecore.GetFactory().CreateEAttribute()
+	note.SetName("note")
+	note.SetEType(opaque)
+	note.SetUnsettable(true)
+	m.library.GetEStructuralFeatures().Add(note)
+
+	r := decodeWithErrors(t, m, `<lib:Library xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:lib="http://lib" name="l">
+  <nick xsi:nil="true"/>
+  <note xsi:nil="1"/>
+  <tags>a</tags>
+  <tags xsi:nil="true"/>
+  <optional xsi:nil="false" name="w"/>
+</lib:Library>`, nil)
+	require.True(t, r.GetErrors().Empty(), diagnosticError(r.GetErrors()))
+	library := r.GetContents().Get(0).(ecore.EObject)
+	// nil set to an EString, whose Go default value is "", unsets it: it was set to "" from the text
+	assert.False(t, library.EIsSet(m.nick))
+	assert.True(t, library.EIsSet(note))
+	assert.Nil(t, library.EGet(note))
+	assert.Equal(t, []any{"a", nil}, library.EGet(m.tags).(ecore.EList).ToArray())
+	optional, _ := library.EGet(m.optional).(ecore.EObject)
+	require.NotNil(t, optional)
+	assert.Equal(t, "w", optional.EGet(m.name))
+}

@@ -108,10 +108,10 @@ func (e *EGenericTypeImpl) SetELowerBound(newELowerBound EGenericType) {
 	if newELowerBound != e.eLowerBound {
 		var notifications ENotificationChain
 		if oldELowerBoundInternal, _ := e.eLowerBound.(EObjectInternal); oldELowerBoundInternal != nil {
-			notifications = oldELowerBoundInternal.EInverseRemove(e.AsEObject(), EOPPOSITE_FEATURE_BASE-EGENERIC_TYPE__ELOWER_BOUND, notifications)
+			notifications = oldELowerBoundInternal.EInverseRemove(e.AsEObject(), EOPPOSITE_FEATURE_BASE-EGENERIC_TYPE__ELOWER_BOUND, nil, notifications)
 		}
 		if newELowerBoundInternal, _ := newELowerBound.(EObjectInternal); newELowerBoundInternal != nil {
-			notifications = newELowerBoundInternal.EInverseAdd(e.AsEObject(), EOPPOSITE_FEATURE_BASE-EGENERIC_TYPE__ELOWER_BOUND, notifications)
+			notifications = newELowerBoundInternal.EInverseAdd(e.AsEObject(), EOPPOSITE_FEATURE_BASE-EGENERIC_TYPE__ELOWER_BOUND, nil, notifications)
 		}
 		notifications = e.asBasics().basicSetELowerBound(newELowerBound, notifications)
 		if notifications != nil {
@@ -186,10 +186,10 @@ func (e *EGenericTypeImpl) SetEUpperBound(newEUpperBound EGenericType) {
 	if newEUpperBound != e.eUpperBound {
 		var notifications ENotificationChain
 		if oldEUpperBoundInternal, _ := e.eUpperBound.(EObjectInternal); oldEUpperBoundInternal != nil {
-			notifications = oldEUpperBoundInternal.EInverseRemove(e.AsEObject(), EOPPOSITE_FEATURE_BASE-EGENERIC_TYPE__EUPPER_BOUND, notifications)
+			notifications = oldEUpperBoundInternal.EInverseRemove(e.AsEObject(), EOPPOSITE_FEATURE_BASE-EGENERIC_TYPE__EUPPER_BOUND, nil, notifications)
 		}
 		if newEUpperBoundInternal, _ := newEUpperBound.(EObjectInternal); newEUpperBoundInternal != nil {
-			notifications = newEUpperBoundInternal.EInverseAdd(e.AsEObject(), EOPPOSITE_FEATURE_BASE-EGENERIC_TYPE__EUPPER_BOUND, notifications)
+			notifications = newEUpperBoundInternal.EInverseAdd(e.AsEObject(), EOPPOSITE_FEATURE_BASE-EGENERIC_TYPE__EUPPER_BOUND, nil, notifications)
 		}
 		notifications = e.asBasics().basicSetEUpperBound(newEUpperBound, notifications)
 		if notifications != nil {

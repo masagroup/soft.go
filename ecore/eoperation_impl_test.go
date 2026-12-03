@@ -134,8 +134,7 @@ func TestEOperationESetFromID(t *testing.T) {
 		// list with a value
 		mockValue := NewMockEParameter(t)
 		l := NewImmutableEList([]any{mockValue})
-		mockValue.EXPECT().EDerivedFeatureID(GetPackage().GetEParameter(), EPARAMETER__EOPERATION).Return(EPARAMETER__EOPERATION).Once()
-		mockValue.EXPECT().EInverseAdd(o, EPARAMETER__EOPERATION, mock.Anything).Return(nil).Once()
+		mockValue.EXPECT().EInverseAdd(o, EPARAMETER__EOPERATION, GetPackage().GetEParameter(), mock.Anything).Return(nil).Once()
 
 		// set list with new contents
 		o.ESetFromID(EOPERATION__EPARAMETERS, l)
@@ -211,7 +210,7 @@ func TestEOperationEBasicInverseAdd(t *testing.T) {
 		mockOther.EXPECT().EIsProxy().Return(false).Once()
 		mockObject.EXPECT().EResource().Return(nil).Once()
 		mockObject.EXPECT().EClass().Return(GetPackage().GetEClass()).Once()
-		mockObject.EXPECT().EInverseRemove(o, ECLASS__EOPERATIONS, nil).Return(nil).Once()
+		mockObject.EXPECT().EInverseRemove(o, ECLASS__EOPERATIONS, nil, nil).Return(nil).Once()
 		o.EBasicInverseAdd(mockOther, EOPERATION__ECONTAINING_CLASS, nil)
 		assert.Equal(t, mockOther, o.GetEContainingClass())
 		mock.AssertExpectationsForObjects(t, mockObject, mockOther)
@@ -241,8 +240,7 @@ func TestEOperationEBasicInverseRemove(t *testing.T) {
 	{
 		// initialize list with a mock object
 		mockObject := NewMockEParameter(t)
-		mockObject.EXPECT().EDerivedFeatureID(GetPackage().GetEParameter(), EPARAMETER__EOPERATION).Return(EPARAMETER__EOPERATION).Once()
-		mockObject.EXPECT().EInverseAdd(o, EPARAMETER__EOPERATION, mock.Anything).Return(nil).Once()
+		mockObject.EXPECT().EInverseAdd(o, EPARAMETER__EOPERATION, GetPackage().GetEParameter(), mock.Anything).Return(nil).Once()
 
 		l := o.GetEParameters()
 		l.Add(mockObject)

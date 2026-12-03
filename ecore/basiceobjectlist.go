@@ -123,23 +123,20 @@ func (list *basicEObjectList) resolveProxy(eObject EObject) EObject {
 	return eObject
 }
 
-// inverseFeatureIDOf returns the ID of the opposite in the class of internal. inverseFeatureID is
-// its ID in the class declaring it, which differs in a class inheriting it from a super type other
-// than its first one. The list of a dynamic feature knows its opposite and maps it. A generated
-// list has its IDs only, its classes may not be built yet when it is created (while their package
-// initializes): it reads the class declaring the opposite at its first inverse call, and the
-// other end maps the ID with EDerivedFeatureID, as EMF passes that class to eInverseAdd.
-func (list *basicEObjectList) inverseFeatureIDOf(internal EObjectInternal) int {
+// inverseFeatureIDOf returns the ID of the opposite given to EInverseAdd / EInverseRemove of
+// internal, and the class it is an ID in, as EMF EcoreEList. The list of a dynamic feature knows its
+// opposite: it gives its ID in the class of internal, with no class. A generated list has the ID of
+// the opposite in the class declaring it, and gives that class: internal maps the ID to its own
+// class with EDerivedFeatureID (they differ when it inherits that class from a super type other
+// than its first one).
+func (list *basicEObjectList) inverseFeatureIDOf(internal EObjectInternal) (int, EClass) {
 	if list.oppositeReference != nil {
 		if featureID := internal.EClass().GetFeatureID(list.oppositeReference); featureID != -1 {
-			return featureID
+			return featureID, nil
 		}
-		return list.inverseFeatureID
+		return list.inverseFeatureID, nil
 	}
-	if oppositeClass := list.getOppositeClass(); oppositeClass != nil {
-		return internal.EDerivedFeatureID(oppositeClass, list.inverseFeatureID)
-	}
-	return list.inverseFeatureID
+	return list.inverseFeatureID, list.getOppositeClass()
 }
 
 // getOppositeClass returns the class declaring the opposite of a generated list, nil while the
@@ -163,9 +160,10 @@ func (list *basicEObjectList) InverseAdd(object any, notifications ENotification
 	internal, _ := object.(EObjectInternal)
 	if internal != nil && list.inverse {
 		if list.opposite {
-			return internal.EInverseAdd(list.owner, list.inverseFeatureIDOf(internal), notifications)
+			featureID, baseClass := list.inverseFeatureIDOf(internal)
+			return internal.EInverseAdd(list.owner, featureID, baseClass, notifications)
 		} else {
-			return internal.EInverseAdd(list.owner, EOPPOSITE_FEATURE_BASE-list.featureID, notifications)
+			return internal.EInverseAdd(list.owner, EOPPOSITE_FEATURE_BASE-list.featureID, nil, notifications)
 		}
 	}
 	return notifications
@@ -175,9 +173,10 @@ func (list *basicEObjectList) InverseRemove(object any, notifications ENotificat
 	internal, _ := object.(EObjectInternal)
 	if internal != nil && list.inverse {
 		if list.opposite {
-			return internal.EInverseRemove(list.owner, list.inverseFeatureIDOf(internal), notifications)
+			featureID, baseClass := list.inverseFeatureIDOf(internal)
+			return internal.EInverseRemove(list.owner, featureID, baseClass, notifications)
 		} else {
-			return internal.EInverseRemove(list.owner, EOPPOSITE_FEATURE_BASE-list.featureID, notifications)
+			return internal.EInverseRemove(list.owner, EOPPOSITE_FEATURE_BASE-list.featureID, nil, notifications)
 		}
 	}
 	return notifications

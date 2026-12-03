@@ -101,12 +101,16 @@ type EObjectInternal interface {
 
 	// EInverseAdd updates the feature of the object whose opposite now references otherEnd: a
 	// featureID >= 0 is a feature of the object (EBasicInverseAdd), a negative one makes otherEnd
-	// the container of the object. It returns the notifications to dispatch.
-	EInverseAdd(otherEnd EObject, featureID int, notifications ENotificationChain) ENotificationChain
+	// the container of the object. A non nil baseClass is the class featureID is the ID of the
+	// feature in: the object maps it to its own class with EDerivedFeatureID, as EMF eInverseAdd
+	// with eDerivedStructuralFeatureID; nil when featureID is already the ID in the class of the
+	// object. It returns the notifications to dispatch.
+	EInverseAdd(otherEnd EObject, featureID int, baseClass EClass, notifications ENotificationChain) ENotificationChain
 	// EInverseRemove updates the feature of the object whose opposite no longer references
 	// otherEnd: a featureID >= 0 is a feature of the object (EBasicInverseRemove), a negative one
-	// removes the container of the object. It returns the notifications to dispatch.
-	EInverseRemove(otherEnd EObject, featureID int, notifications ENotificationChain) ENotificationChain
+	// removes the container of the object. baseClass is as for EInverseAdd. It returns the
+	// notifications to dispatch.
+	EInverseRemove(otherEnd EObject, featureID int, baseClass EClass, notifications ENotificationChain) ENotificationChain
 
 	// EFeatureID returns the ID of feature in the class of the object. It panics when the class
 	// has no such feature.
@@ -443,21 +447,21 @@ func (o *AbstractEObject) eDynamicPropertiesGet(properties EDynamicProperties, d
 						if !IsBidirectional(dynamicFeature) {
 							featureID := o.AsEObject().EClass().GetFeatureID(dynamicFeature)
 							oldObject := oldValue.(EObjectInternal)
-							notifications = oldObject.EInverseRemove(o.AsEObject(), EOPPOSITE_FEATURE_BASE-featureID, notifications)
+							notifications = oldObject.EInverseRemove(o.AsEObject(), EOPPOSITE_FEATURE_BASE-featureID, nil, notifications)
 							if newValue != nil {
 								newObject := newValue.(EObjectInternal)
-								notifications = newObject.EInverseAdd(o.AsEObject(), EOPPOSITE_FEATURE_BASE-featureID, notifications)
+								notifications = newObject.EInverseAdd(o.AsEObject(), EOPPOSITE_FEATURE_BASE-featureID, nil, notifications)
 							}
 						} else {
 							dynamicReference := dynamicFeature.(EReference)
 							reverseFeature := dynamicReference.GetEOpposite()
 							oldObject := oldValue.(EObjectInternal)
 							featureID := oldObject.EClass().GetFeatureID(reverseFeature)
-							notifications = oldObject.EInverseRemove(o.AsEObject(), featureID, notifications)
+							notifications = oldObject.EInverseRemove(o.AsEObject(), featureID, nil, notifications)
 							if newValue != nil {
 								newObject := newValue.(EObjectInternal)
 								featureID := newObject.EClass().GetFeatureID(reverseFeature)
-								notifications = newObject.EInverseAdd(o.AsEObject(), featureID, notifications)
+								notifications = newObject.EInverseAdd(o.AsEObject(), featureID, nil, notifications)
 							}
 						}
 						if notifications != nil {
@@ -618,7 +622,7 @@ func (o *AbstractEObject) eDynamicPropertiesSet(properties EDynamicProperties, d
 			if newContainer != nil {
 				reverseFeature := dynamicFeature.(EReference).GetEOpposite()
 				featureID := newContainer.EClass().GetFeatureID(reverseFeature)
-				notifications = newContainer.EInverseAdd(o.AsEObject(), featureID, notifications)
+				notifications = newContainer.EInverseAdd(o.AsEObject(), featureID, nil, notifications)
 			}
 			notifications = o.EBasicSetContainer(newContainer, featureID, notifications)
 			if notifications != nil {
@@ -644,21 +648,21 @@ func (o *AbstractEObject) eDynamicPropertiesSet(properties EDynamicProperties, d
 			if !IsBidirectional(dynamicFeature) {
 				featureID := o.AsEObject().EClass().GetFeatureID(dynamicFeature)
 				if oldObject != nil {
-					notifications = oldObject.EInverseRemove(o.AsEObject(), EOPPOSITE_FEATURE_BASE-featureID, notifications)
+					notifications = oldObject.EInverseRemove(o.AsEObject(), EOPPOSITE_FEATURE_BASE-featureID, nil, notifications)
 				}
 				if newObject != nil {
-					notifications = newObject.EInverseAdd(o.AsEObject(), EOPPOSITE_FEATURE_BASE-featureID, notifications)
+					notifications = newObject.EInverseAdd(o.AsEObject(), EOPPOSITE_FEATURE_BASE-featureID, nil, notifications)
 				}
 			} else {
 				dynamicReference := dynamicFeature.(EReference)
 				reverseFeature := dynamicReference.GetEOpposite()
 				if oldObject != nil {
 					featureID := oldObject.EClass().GetFeatureID(reverseFeature)
-					notifications = oldObject.EInverseRemove(o.AsEObject(), featureID, notifications)
+					notifications = oldObject.EInverseRemove(o.AsEObject(), featureID, nil, notifications)
 				}
 				if newObject != nil {
 					featureID := newObject.EClass().GetFeatureID(reverseFeature)
-					notifications = newObject.EInverseAdd(o.AsEObject(), featureID, notifications)
+					notifications = newObject.EInverseAdd(o.AsEObject(), featureID, nil, notifications)
 				}
 			}
 			// basic set
@@ -861,11 +865,11 @@ func (o *AbstractEObject) eDynamicPropertiesUnset(properties EDynamicProperties,
 		if oldObject, _ := oldValue.(EObjectInternal); oldObject != nil {
 			if !IsBidirectional(dynamicFeature) {
 				featureID := o.AsEObject().EClass().GetFeatureID(dynamicFeature)
-				notifications = oldObject.EInverseRemove(o.AsEObject(), EOPPOSITE_FEATURE_BASE-featureID, notifications)
+				notifications = oldObject.EInverseRemove(o.AsEObject(), EOPPOSITE_FEATURE_BASE-featureID, nil, notifications)
 			} else {
 				reverseFeature := dynamicFeature.(EReference).GetEOpposite()
 				featureID := oldObject.EClass().GetFeatureID(reverseFeature)
-				notifications = oldObject.EInverseRemove(o.AsEObject(), featureID, notifications)
+				notifications = oldObject.EInverseRemove(o.AsEObject(), featureID, nil, notifications)
 			}
 		}
 		// basic unset
@@ -926,9 +930,12 @@ func (o *AbstractEObject) EInvokeFromID(operationID int, arguments EList) any {
 
 // EInverseAdd updates the object when the opposite of one of its features now references otherEnd
 // (see EObjectInternal.EInverseAdd) and returns the notifications to dispatch.
-func (o *AbstractEObject) EInverseAdd(otherEnd EObject, featureID int, n ENotificationChain) ENotificationChain {
+func (o *AbstractEObject) EInverseAdd(otherEnd EObject, featureID int, baseClass EClass, n ENotificationChain) ENotificationChain {
 	notifications := n
 	if featureID >= 0 {
+		if baseClass != nil {
+			featureID = o.AsEObjectInternal().EDerivedFeatureID(baseClass, featureID)
+		}
 		return o.AsEObjectInternal().EBasicInverseAdd(otherEnd, featureID, notifications)
 	} else {
 		notifications = o.EBasicRemoveFromContainer(notifications)
@@ -938,8 +945,11 @@ func (o *AbstractEObject) EInverseAdd(otherEnd EObject, featureID int, n ENotifi
 
 // EInverseRemove updates the object when the opposite of one of its features no longer references
 // otherEnd (see EObjectInternal.EInverseRemove) and returns the notifications to dispatch.
-func (o *AbstractEObject) EInverseRemove(otherEnd EObject, featureID int, n ENotificationChain) ENotificationChain {
+func (o *AbstractEObject) EInverseRemove(otherEnd EObject, featureID int, baseClass EClass, n ENotificationChain) ENotificationChain {
 	if featureID >= 0 {
+		if baseClass != nil {
+			featureID = o.AsEObjectInternal().EDerivedFeatureID(baseClass, featureID)
+		}
 		return o.AsEObjectInternal().EBasicInverseRemove(otherEnd, featureID, n)
 	} else {
 		return o.EBasicSetContainer(nil, featureID, n)
@@ -999,12 +1009,12 @@ func (o *AbstractEObject) eDynamicPropertiesInverseAdd(properties EDynamicProper
 		if oldObject != nil {
 			if IsContains(dynamicFeature) {
 				featureID := o.AsEObject().EClass().GetFeatureID(dynamicFeature)
-				notifications = oldObject.(EObjectInternal).EInverseRemove(o.AsEObject(), EOPPOSITE_FEATURE_BASE-featureID, notifications)
+				notifications = oldObject.(EObjectInternal).EInverseRemove(o.AsEObject(), EOPPOSITE_FEATURE_BASE-featureID, nil, notifications)
 			} else if IsBidirectional(dynamicFeature) {
 				dynamicReference := dynamicFeature.(EReference)
 				reverseFeature := dynamicReference.GetEOpposite()
 				featureID := oldObject.EClass().GetFeatureID(reverseFeature)
-				notifications = oldObject.(EObjectInternal).EInverseRemove(o.AsEObject(), featureID, notifications)
+				notifications = oldObject.(EObjectInternal).EInverseRemove(o.AsEObject(), featureID, nil, notifications)
 			}
 		}
 
@@ -1161,7 +1171,7 @@ func (o *AbstractEObject) EBasicRemoveFromContainer(notifications ENotificationC
 		return o.EBasicRemoveFromContainerFeature(notifications)
 	} else {
 		if containerInternal, _ := objInternal.EInternalContainer().(EObjectInternal); containerInternal != nil {
-			return containerInternal.EInverseRemove(o.AsEObject(), EOPPOSITE_FEATURE_BASE-objInternal.EInternalContainerFeatureID(), notifications)
+			return containerInternal.EInverseRemove(o.AsEObject(), EOPPOSITE_FEATURE_BASE-objInternal.EInternalContainerFeatureID(), nil, notifications)
 		}
 	}
 	return notifications
@@ -1181,7 +1191,7 @@ func (o *AbstractEObject) EBasicRemoveFromContainerFeature(notifications ENotifi
 			if featureID == -1 {
 				featureID = inverseFeature.GetFeatureID()
 			}
-			return containerInternal.EInverseRemove(o.AsEObject(), featureID, notifications)
+			return containerInternal.EInverseRemove(o.AsEObject(), featureID, nil, notifications)
 		}
 	}
 	return notifications

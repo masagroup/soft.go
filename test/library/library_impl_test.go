@@ -134,8 +134,7 @@ func TestLibraryParentBranchSet(t *testing.T) {
 	// set with the mock value
 	mockValue := NewMockLibrary(t)
 	mockResource := ecore.NewMockEResource(t)
-	mockValue.EXPECT().EDerivedFeatureID(GetPackage().GetLibrary(), LIBRARY__BRANCHES).Return(LIBRARY__BRANCHES).Once()
-	mockValue.EXPECT().EInverseAdd(o, LIBRARY__BRANCHES, nil).Return(nil).Once()
+	mockValue.EXPECT().EInverseAdd(o, LIBRARY__BRANCHES, GetPackage().GetLibrary(), nil).Return(nil).Once()
 	mockValue.EXPECT().EResource().Return(mockResource).Once()
 	mockResource.EXPECT().Attached(o).Once()
 	mockAdapter.EXPECT().NotifyChanged(mock.Anything).Once()
@@ -151,10 +150,9 @@ func TestLibraryParentBranchSet(t *testing.T) {
 	mockValue2 := NewMockLibrary(t)
 	mockResource2 := ecore.NewMockEResource(t)
 	mockValue.EXPECT().EClass().Return(GetPackage().GetLibrary()).Once()
-	mockValue.EXPECT().EInverseRemove(o, LIBRARY__BRANCHES, nil).Return(nil).Once()
+	mockValue.EXPECT().EInverseRemove(o, LIBRARY__BRANCHES, nil, nil).Return(nil).Once()
 	mockValue.EXPECT().EResource().Return(mockResource).Once()
-	mockValue2.EXPECT().EDerivedFeatureID(GetPackage().GetLibrary(), LIBRARY__BRANCHES).Return(LIBRARY__BRANCHES).Once()
-	mockValue2.EXPECT().EInverseAdd(o, LIBRARY__BRANCHES, nil).Return(nil).Once()
+	mockValue2.EXPECT().EInverseAdd(o, LIBRARY__BRANCHES, GetPackage().GetLibrary(), nil).Return(nil).Once()
 	mockValue2.EXPECT().EResource().Return(mockResource2).Once()
 	mockResource.EXPECT().Detached(o).Once()
 	mockResource2.EXPECT().Attached(o).Once()
@@ -208,15 +206,15 @@ func TestLibraryProprietarySet(t *testing.T) {
 	mock.AssertExpectationsForObjects(t, mockAdapter)
 
 	mockValue1 := NewMockPerson(t)
-	mockValue1.EXPECT().EInverseAdd(o, ecore.EOPPOSITE_FEATURE_BASE-LIBRARY__PROPRIETARY, mock.Anything).Return(nil).Once()
+	mockValue1.EXPECT().EInverseAdd(o, ecore.EOPPOSITE_FEATURE_BASE-LIBRARY__PROPRIETARY, nil, mock.Anything).Return(nil).Once()
 	mockAdapter.EXPECT().NotifyChanged(mock.Anything).Once()
 	o.SetProprietary(mockValue1)
 	mock.AssertExpectationsForObjects(t, mockAdapter, mockValue1)
 
 	// second value
 	mockValue2 := NewMockPerson(t)
-	mockValue1.EXPECT().EInverseRemove(o, ecore.EOPPOSITE_FEATURE_BASE-LIBRARY__PROPRIETARY, nil).Return(nil).Once()
-	mockValue2.EXPECT().EInverseAdd(o, ecore.EOPPOSITE_FEATURE_BASE-LIBRARY__PROPRIETARY, nil).Return(nil).Once()
+	mockValue1.EXPECT().EInverseRemove(o, ecore.EOPPOSITE_FEATURE_BASE-LIBRARY__PROPRIETARY, nil, nil).Return(nil).Once()
+	mockValue2.EXPECT().EInverseAdd(o, ecore.EOPPOSITE_FEATURE_BASE-LIBRARY__PROPRIETARY, nil, nil).Return(nil).Once()
 	mockAdapter.EXPECT().NotifyChanged(mock.Anything).Once()
 	o.SetProprietary(mockValue2)
 	mock.AssertExpectationsForObjects(t, mockAdapter, mockValue1, mockValue2)
@@ -287,7 +285,7 @@ func TestLibraryESetFromID(t *testing.T) {
 		// list with a value
 		mockValue := NewMockBook(t)
 		l := ecore.NewImmutableEList([]any{mockValue})
-		mockValue.EXPECT().EInverseAdd(o, ecore.EOPPOSITE_FEATURE_BASE-LIBRARY__BOOKS, mock.Anything).Return(nil).Once()
+		mockValue.EXPECT().EInverseAdd(o, ecore.EOPPOSITE_FEATURE_BASE-LIBRARY__BOOKS, nil, mock.Anything).Return(nil).Once()
 
 		// set list with new contents
 		o.ESetFromID(LIBRARY__BOOKS, l)
@@ -300,7 +298,7 @@ func TestLibraryESetFromID(t *testing.T) {
 		// list with a value
 		mockValue := NewMockBorrower(t)
 		l := ecore.NewImmutableEList([]any{mockValue})
-		mockValue.EXPECT().EInverseAdd(o, ecore.EOPPOSITE_FEATURE_BASE-LIBRARY__BORROWERS, mock.Anything).Return(nil).Once()
+		mockValue.EXPECT().EInverseAdd(o, ecore.EOPPOSITE_FEATURE_BASE-LIBRARY__BORROWERS, nil, mock.Anything).Return(nil).Once()
 
 		// set list with new contents
 		o.ESetFromID(LIBRARY__BORROWERS, l)
@@ -313,8 +311,7 @@ func TestLibraryESetFromID(t *testing.T) {
 		// list with a value
 		mockValue := NewMockLibrary(t)
 		l := ecore.NewImmutableEList([]any{mockValue})
-		mockValue.EXPECT().EDerivedFeatureID(GetPackage().GetLibrary(), LIBRARY__PARENT_BRANCH).Return(LIBRARY__PARENT_BRANCH).Once()
-		mockValue.EXPECT().EInverseAdd(o, LIBRARY__PARENT_BRANCH, mock.Anything).Return(nil).Once()
+		mockValue.EXPECT().EInverseAdd(o, LIBRARY__PARENT_BRANCH, GetPackage().GetLibrary(), mock.Anything).Return(nil).Once()
 
 		// set list with new contents
 		o.ESetFromID(LIBRARY__BRANCHES, l)
@@ -327,7 +324,7 @@ func TestLibraryESetFromID(t *testing.T) {
 		// list with a value
 		mockValue := NewMockEmployee(t)
 		l := ecore.NewImmutableEList([]any{mockValue})
-		mockValue.EXPECT().EInverseAdd(o, ecore.EOPPOSITE_FEATURE_BASE-LIBRARY__EMPLOYEES, mock.Anything).Return(nil).Once()
+		mockValue.EXPECT().EInverseAdd(o, ecore.EOPPOSITE_FEATURE_BASE-LIBRARY__EMPLOYEES, nil, mock.Anything).Return(nil).Once()
 
 		// set list with new contents
 		o.ESetFromID(LIBRARY__EMPLOYEES, l)
@@ -345,20 +342,19 @@ func TestLibraryESetFromID(t *testing.T) {
 		mockValue := NewMockLibrary(t)
 		mockValue.EXPECT().EIsProxy().Return(false).Once()
 		mockValue.EXPECT().EResource().Return(nil).Once()
-		mockValue.EXPECT().EDerivedFeatureID(GetPackage().GetLibrary(), LIBRARY__BRANCHES).Return(LIBRARY__BRANCHES).Once()
-		mockValue.EXPECT().EInverseAdd(o, LIBRARY__BRANCHES, nil).Return(nil).Once()
+		mockValue.EXPECT().EInverseAdd(o, LIBRARY__BRANCHES, GetPackage().GetLibrary(), nil).Return(nil).Once()
 		o.ESetFromID(LIBRARY__PARENT_BRANCH, mockValue)
 		assert.Equal(t, mockValue, o.EGetFromID(LIBRARY__PARENT_BRANCH, false))
 		mock.AssertExpectationsForObjects(t, mockValue)
 	}
 	{
 		mockValue := NewMockPerson(t)
-		mockValue.EXPECT().EInverseAdd(o, ecore.EOPPOSITE_FEATURE_BASE-LIBRARY__PROPRIETARY, mock.Anything).Return(nil).Once()
+		mockValue.EXPECT().EInverseAdd(o, ecore.EOPPOSITE_FEATURE_BASE-LIBRARY__PROPRIETARY, nil, mock.Anything).Return(nil).Once()
 		o.ESetFromID(LIBRARY__PROPRIETARY, mockValue)
 		assert.Equal(t, mockValue, o.EGetFromID(LIBRARY__PROPRIETARY, false))
 		mock.AssertExpectationsForObjects(t, mockValue)
 
-		mockValue.EXPECT().EInverseRemove(o, ecore.EOPPOSITE_FEATURE_BASE-LIBRARY__PROPRIETARY, mock.Anything).Return(nil).Once()
+		mockValue.EXPECT().EInverseRemove(o, ecore.EOPPOSITE_FEATURE_BASE-LIBRARY__PROPRIETARY, nil, mock.Anything).Return(nil).Once()
 		o.ESetFromID(LIBRARY__PROPRIETARY, nil)
 		mock.AssertExpectationsForObjects(t, mockValue)
 		assert.Nil(t, o.EGetFromID(LIBRARY__PROPRIETARY, false))
@@ -367,7 +363,7 @@ func TestLibraryESetFromID(t *testing.T) {
 		// list with a value
 		mockValue := NewMockItem(t)
 		l := ecore.NewImmutableEList([]any{mockValue})
-		mockValue.EXPECT().EInverseAdd(o, ecore.EOPPOSITE_FEATURE_BASE-LIBRARY__STOCK, mock.Anything).Return(nil).Once()
+		mockValue.EXPECT().EInverseAdd(o, ecore.EOPPOSITE_FEATURE_BASE-LIBRARY__STOCK, nil, mock.Anything).Return(nil).Once()
 
 		// set list with new contents
 		o.ESetFromID(LIBRARY__STOCK, l)
@@ -380,7 +376,7 @@ func TestLibraryESetFromID(t *testing.T) {
 		// list with a value
 		mockValue := NewMockWriter(t)
 		l := ecore.NewImmutableEList([]any{mockValue})
-		mockValue.EXPECT().EInverseAdd(o, ecore.EOPPOSITE_FEATURE_BASE-LIBRARY__WRITERS, mock.Anything).Return(nil).Once()
+		mockValue.EXPECT().EInverseAdd(o, ecore.EOPPOSITE_FEATURE_BASE-LIBRARY__WRITERS, nil, mock.Anything).Return(nil).Once()
 
 		// set list with new contents
 		o.ESetFromID(LIBRARY__WRITERS, l)
@@ -499,7 +495,7 @@ func TestLibraryEBasicInverseAdd(t *testing.T) {
 		mockOther.EXPECT().EIsProxy().Return(false).Once()
 		mockObject.EXPECT().EResource().Return(nil).Once()
 		mockObject.EXPECT().EClass().Return(GetPackage().GetLibrary()).Once()
-		mockObject.EXPECT().EInverseRemove(o, LIBRARY__BRANCHES, nil).Return(nil).Once()
+		mockObject.EXPECT().EInverseRemove(o, LIBRARY__BRANCHES, nil, nil).Return(nil).Once()
 		o.EBasicInverseAdd(mockOther, LIBRARY__PARENT_BRANCH, nil)
 		assert.Equal(t, mockOther, o.GetParentBranch())
 		mock.AssertExpectationsForObjects(t, mockObject, mockOther)
@@ -517,7 +513,7 @@ func TestLibraryEBasicInverseRemove(t *testing.T) {
 	{
 		// initialize list with a mock object
 		mockObject := NewMockBook(t)
-		mockObject.EXPECT().EInverseAdd(o, ecore.EOPPOSITE_FEATURE_BASE-LIBRARY__BOOKS, mock.Anything).Return(nil).Once()
+		mockObject.EXPECT().EInverseAdd(o, ecore.EOPPOSITE_FEATURE_BASE-LIBRARY__BOOKS, nil, mock.Anything).Return(nil).Once()
 
 		l := o.GetBooks()
 		l.Add(mockObject)
@@ -532,7 +528,7 @@ func TestLibraryEBasicInverseRemove(t *testing.T) {
 	{
 		// initialize list with a mock object
 		mockObject := NewMockBorrower(t)
-		mockObject.EXPECT().EInverseAdd(o, ecore.EOPPOSITE_FEATURE_BASE-LIBRARY__BORROWERS, mock.Anything).Return(nil).Once()
+		mockObject.EXPECT().EInverseAdd(o, ecore.EOPPOSITE_FEATURE_BASE-LIBRARY__BORROWERS, nil, mock.Anything).Return(nil).Once()
 
 		l := o.GetBorrowers()
 		l.Add(mockObject)
@@ -547,8 +543,7 @@ func TestLibraryEBasicInverseRemove(t *testing.T) {
 	{
 		// initialize list with a mock object
 		mockObject := NewMockLibrary(t)
-		mockObject.EXPECT().EDerivedFeatureID(GetPackage().GetLibrary(), LIBRARY__PARENT_BRANCH).Return(LIBRARY__PARENT_BRANCH).Once()
-		mockObject.EXPECT().EInverseAdd(o, LIBRARY__PARENT_BRANCH, mock.Anything).Return(nil).Once()
+		mockObject.EXPECT().EInverseAdd(o, LIBRARY__PARENT_BRANCH, GetPackage().GetLibrary(), mock.Anything).Return(nil).Once()
 
 		l := o.GetBranches()
 		l.Add(mockObject)
@@ -563,7 +558,7 @@ func TestLibraryEBasicInverseRemove(t *testing.T) {
 	{
 		// initialize list with a mock object
 		mockObject := NewMockEmployee(t)
-		mockObject.EXPECT().EInverseAdd(o, ecore.EOPPOSITE_FEATURE_BASE-LIBRARY__EMPLOYEES, mock.Anything).Return(nil).Once()
+		mockObject.EXPECT().EInverseAdd(o, ecore.EOPPOSITE_FEATURE_BASE-LIBRARY__EMPLOYEES, nil, mock.Anything).Return(nil).Once()
 
 		l := o.GetEmployees()
 		l.Add(mockObject)
@@ -588,7 +583,7 @@ func TestLibraryEBasicInverseRemove(t *testing.T) {
 	{
 		// initialize list with a mock object
 		mockObject := NewMockItem(t)
-		mockObject.EXPECT().EInverseAdd(o, ecore.EOPPOSITE_FEATURE_BASE-LIBRARY__STOCK, mock.Anything).Return(nil).Once()
+		mockObject.EXPECT().EInverseAdd(o, ecore.EOPPOSITE_FEATURE_BASE-LIBRARY__STOCK, nil, mock.Anything).Return(nil).Once()
 
 		l := o.GetStock()
 		l.Add(mockObject)
@@ -603,7 +598,7 @@ func TestLibraryEBasicInverseRemove(t *testing.T) {
 	{
 		// initialize list with a mock object
 		mockObject := NewMockWriter(t)
-		mockObject.EXPECT().EInverseAdd(o, ecore.EOPPOSITE_FEATURE_BASE-LIBRARY__WRITERS, mock.Anything).Return(nil).Once()
+		mockObject.EXPECT().EInverseAdd(o, ecore.EOPPOSITE_FEATURE_BASE-LIBRARY__WRITERS, nil, mock.Anything).Return(nil).Once()
 
 		l := o.GetWriters()
 		l.Add(mockObject)

@@ -62,15 +62,15 @@ func TestDocumentRootLibrarySet(t *testing.T) {
 	mock.AssertExpectationsForObjects(t, mockAdapter)
 
 	mockValue1 := NewMockLibrary(t)
-	mockValue1.EXPECT().EInverseAdd(o, ecore.EOPPOSITE_FEATURE_BASE-DOCUMENT_ROOT__LIBRARY, mock.Anything).Return(nil).Once()
+	mockValue1.EXPECT().EInverseAdd(o, ecore.EOPPOSITE_FEATURE_BASE-DOCUMENT_ROOT__LIBRARY, nil, mock.Anything).Return(nil).Once()
 	mockAdapter.EXPECT().NotifyChanged(mock.Anything).Once()
 	o.SetLibrary(mockValue1)
 	mock.AssertExpectationsForObjects(t, mockAdapter, mockValue1)
 
 	// second value
 	mockValue2 := NewMockLibrary(t)
-	mockValue1.EXPECT().EInverseRemove(o, ecore.EOPPOSITE_FEATURE_BASE-DOCUMENT_ROOT__LIBRARY, nil).Return(nil).Once()
-	mockValue2.EXPECT().EInverseAdd(o, ecore.EOPPOSITE_FEATURE_BASE-DOCUMENT_ROOT__LIBRARY, nil).Return(nil).Once()
+	mockValue1.EXPECT().EInverseRemove(o, ecore.EOPPOSITE_FEATURE_BASE-DOCUMENT_ROOT__LIBRARY, nil, nil).Return(nil).Once()
+	mockValue2.EXPECT().EInverseAdd(o, ecore.EOPPOSITE_FEATURE_BASE-DOCUMENT_ROOT__LIBRARY, nil, nil).Return(nil).Once()
 	mockAdapter.EXPECT().NotifyChanged(mock.Anything).Once()
 	o.SetLibrary(mockValue2)
 	mock.AssertExpectationsForObjects(t, mockAdapter, mockValue1, mockValue2)
@@ -118,12 +118,12 @@ func TestDocumentRootESetFromID(t *testing.T) {
 	assert.Panics(t, func() { o.ESetFromID(-1, nil) })
 	{
 		mockValue := NewMockLibrary(t)
-		mockValue.EXPECT().EInverseAdd(o, ecore.EOPPOSITE_FEATURE_BASE-DOCUMENT_ROOT__LIBRARY, mock.Anything).Return(nil).Once()
+		mockValue.EXPECT().EInverseAdd(o, ecore.EOPPOSITE_FEATURE_BASE-DOCUMENT_ROOT__LIBRARY, nil, mock.Anything).Return(nil).Once()
 		o.ESetFromID(DOCUMENT_ROOT__LIBRARY, mockValue)
 		assert.Equal(t, mockValue, o.EGetFromID(DOCUMENT_ROOT__LIBRARY, false))
 		mock.AssertExpectationsForObjects(t, mockValue)
 
-		mockValue.EXPECT().EInverseRemove(o, ecore.EOPPOSITE_FEATURE_BASE-DOCUMENT_ROOT__LIBRARY, mock.Anything).Return(nil).Once()
+		mockValue.EXPECT().EInverseRemove(o, ecore.EOPPOSITE_FEATURE_BASE-DOCUMENT_ROOT__LIBRARY, nil, mock.Anything).Return(nil).Once()
 		o.ESetFromID(DOCUMENT_ROOT__LIBRARY, nil)
 		mock.AssertExpectationsForObjects(t, mockValue)
 		assert.Nil(t, o.EGetFromID(DOCUMENT_ROOT__LIBRARY, false))

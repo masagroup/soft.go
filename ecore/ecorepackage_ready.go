@@ -22,16 +22,15 @@ func init() {
 	ecorePackageReady.Store(true)
 }
 
-// OppositeFeatureID returns the ID, in the class of other, of the opposite whose ID is oppositeID
-// in the class oppositeClass returns: they differ when that class is a super type of the class of
-// other other than its first one. The generated setters give it the other end of a bidirectional
-// reference, as EMF passes the class declaring the opposite to eInverseAdd, which maps the ID with
-// eDerivedStructuralFeatureID. oppositeClass is called once the ecore package is built: the
-// setters of its own objects run while it builds, and none of its classes inherits a feature from
-// a super type other than its first one.
-func OppositeFeatureID(other EObjectInternal, oppositeClass func() EClass, oppositeID int) int {
+// ecoreClassWhenBuilt returns the class class returns, nil while the ecore package builds. The
+// setters of the ecore package give the class declaring an opposite to EInverseAdd /
+// EInverseRemove of the other end (see EObjectInternal.EInverseAdd), and they run while the package
+// builds, inside the sync.Once of GetPackage: nil then, the ID is unchanged, which is right for the
+// objects of the ecore package (none of its classes inherits a feature from a super type other
+// than its first one).
+func ecoreClassWhenBuilt(class func() EClass) EClass {
 	if !ecorePackageReady.Load() {
-		return oppositeID
+		return nil
 	}
-	return other.EDerivedFeatureID(oppositeClass(), oppositeID)
+	return class()
 }

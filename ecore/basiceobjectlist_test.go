@@ -65,11 +65,11 @@ func TestBasicEObjectListInverseNoOpposite(t *testing.T) {
 
 	mockObject := NewMockEObjectInternal(t)
 	list := NewBasicEObjectList(mockOwner, 1, -1, false, true, false, false, false)
-	mockObject.EXPECT().EInverseAdd(mockOwner, -2, nil).Return(nil)
+	mockObject.EXPECT().EInverseAdd(mockOwner, -2, nil, nil).Return(nil)
 
 	assert.True(t, list.Add(mockObject))
 
-	mockObject.EXPECT().EInverseRemove(mockOwner, -2, nil).Return(nil)
+	mockObject.EXPECT().EInverseRemove(mockOwner, -2, nil, nil).Return(nil)
 	assert.True(t, list.Remove(mockObject))
 
 	mock.AssertExpectationsForObjects(t, mockObject, mockOwner)
@@ -84,10 +84,10 @@ func TestBasicEObjectListInverseOpposite(t *testing.T) {
 	mockObject := NewMockEObjectInternal(t)
 	list := NewBasicEObjectList(mockOwner, 1, 2, false, true, true, false, false)
 
-	mockObject.EXPECT().EInverseAdd(mockOwner, 2, nil).Return(nil)
+	mockObject.EXPECT().EInverseAdd(mockOwner, 2, nil, nil).Return(nil)
 	assert.True(t, list.Add(mockObject))
 
-	mockObject.EXPECT().EInverseRemove(mockOwner, 2, nil).Return(nil)
+	mockObject.EXPECT().EInverseRemove(mockOwner, 2, nil, nil).Return(nil)
 	assert.True(t, list.Remove(mockObject))
 
 	mock.AssertExpectationsForObjects(t, mockObject, mockOwner)

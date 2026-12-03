@@ -59,7 +59,7 @@ func TestETypeParameterESetFromID(t *testing.T) {
 		// list with a value
 		mockValue := NewMockEGenericType(t)
 		l := NewImmutableEList([]any{mockValue})
-		mockValue.EXPECT().EInverseAdd(o, EOPPOSITE_FEATURE_BASE-ETYPE_PARAMETER__EBOUNDS, mock.Anything).Return(nil).Once()
+		mockValue.EXPECT().EInverseAdd(o, EOPPOSITE_FEATURE_BASE-ETYPE_PARAMETER__EBOUNDS, nil, mock.Anything).Return(nil).Once()
 
 		// set list with new contents
 		o.ESetFromID(ETYPE_PARAMETER__EBOUNDS, l)
@@ -99,7 +99,7 @@ func TestETypeParameterEBasicInverseRemove(t *testing.T) {
 	{
 		// initialize list with a mock object
 		mockObject := NewMockEGenericType(t)
-		mockObject.EXPECT().EInverseAdd(o, EOPPOSITE_FEATURE_BASE-ETYPE_PARAMETER__EBOUNDS, mock.Anything).Return(nil).Once()
+		mockObject.EXPECT().EInverseAdd(o, EOPPOSITE_FEATURE_BASE-ETYPE_PARAMETER__EBOUNDS, nil, mock.Anything).Return(nil).Once()
 
 		l := o.GetEBounds()
 		l.Add(mockObject)

@@ -72,8 +72,7 @@ func TestEEnumESetFromID(t *testing.T) {
 		// list with a value
 		mockValue := NewMockEEnumLiteral(t)
 		l := NewImmutableEList([]any{mockValue})
-		mockValue.EXPECT().EDerivedFeatureID(GetPackage().GetEEnumLiteral(), EENUM_LITERAL__EENUM).Return(EENUM_LITERAL__EENUM).Once()
-		mockValue.EXPECT().EInverseAdd(o, EENUM_LITERAL__EENUM, mock.Anything).Return(nil).Once()
+		mockValue.EXPECT().EInverseAdd(o, EENUM_LITERAL__EENUM, GetPackage().GetEEnumLiteral(), mock.Anything).Return(nil).Once()
 
 		// set list with new contents
 		o.ESetFromID(EENUM__ELITERALS, l)
@@ -138,8 +137,7 @@ func TestEEnumEBasicInverseRemove(t *testing.T) {
 	{
 		// initialize list with a mock object
 		mockObject := NewMockEEnumLiteral(t)
-		mockObject.EXPECT().EDerivedFeatureID(GetPackage().GetEEnumLiteral(), EENUM_LITERAL__EENUM).Return(EENUM_LITERAL__EENUM).Once()
-		mockObject.EXPECT().EInverseAdd(o, EENUM_LITERAL__EENUM, mock.Anything).Return(nil).Once()
+		mockObject.EXPECT().EInverseAdd(o, EENUM_LITERAL__EENUM, GetPackage().GetEEnumLiteral(), mock.Anything).Return(nil).Once()
 
 		l := o.GetELiterals()
 		l.Add(mockObject)

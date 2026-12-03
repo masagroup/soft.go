@@ -112,15 +112,15 @@ func TestEGenericTypeELowerBoundSet(t *testing.T) {
 	mock.AssertExpectationsForObjects(t, mockAdapter)
 
 	mockValue1 := NewMockEGenericType(t)
-	mockValue1.EXPECT().EInverseAdd(o, EOPPOSITE_FEATURE_BASE-EGENERIC_TYPE__ELOWER_BOUND, mock.Anything).Return(nil).Once()
+	mockValue1.EXPECT().EInverseAdd(o, EOPPOSITE_FEATURE_BASE-EGENERIC_TYPE__ELOWER_BOUND, nil, mock.Anything).Return(nil).Once()
 	mockAdapter.EXPECT().NotifyChanged(mock.Anything).Once()
 	o.SetELowerBound(mockValue1)
 	mock.AssertExpectationsForObjects(t, mockAdapter, mockValue1)
 
 	// second value
 	mockValue2 := NewMockEGenericType(t)
-	mockValue1.EXPECT().EInverseRemove(o, EOPPOSITE_FEATURE_BASE-EGENERIC_TYPE__ELOWER_BOUND, nil).Return(nil).Once()
-	mockValue2.EXPECT().EInverseAdd(o, EOPPOSITE_FEATURE_BASE-EGENERIC_TYPE__ELOWER_BOUND, nil).Return(nil).Once()
+	mockValue1.EXPECT().EInverseRemove(o, EOPPOSITE_FEATURE_BASE-EGENERIC_TYPE__ELOWER_BOUND, nil, nil).Return(nil).Once()
+	mockValue2.EXPECT().EInverseAdd(o, EOPPOSITE_FEATURE_BASE-EGENERIC_TYPE__ELOWER_BOUND, nil, nil).Return(nil).Once()
 	mockAdapter.EXPECT().NotifyChanged(mock.Anything).Once()
 	o.SetELowerBound(mockValue2)
 	mock.AssertExpectationsForObjects(t, mockAdapter, mockValue1, mockValue2)
@@ -235,15 +235,15 @@ func TestEGenericTypeEUpperBoundSet(t *testing.T) {
 	mock.AssertExpectationsForObjects(t, mockAdapter)
 
 	mockValue1 := NewMockEGenericType(t)
-	mockValue1.EXPECT().EInverseAdd(o, EOPPOSITE_FEATURE_BASE-EGENERIC_TYPE__EUPPER_BOUND, mock.Anything).Return(nil).Once()
+	mockValue1.EXPECT().EInverseAdd(o, EOPPOSITE_FEATURE_BASE-EGENERIC_TYPE__EUPPER_BOUND, nil, mock.Anything).Return(nil).Once()
 	mockAdapter.EXPECT().NotifyChanged(mock.Anything).Once()
 	o.SetEUpperBound(mockValue1)
 	mock.AssertExpectationsForObjects(t, mockAdapter, mockValue1)
 
 	// second value
 	mockValue2 := NewMockEGenericType(t)
-	mockValue1.EXPECT().EInverseRemove(o, EOPPOSITE_FEATURE_BASE-EGENERIC_TYPE__EUPPER_BOUND, nil).Return(nil).Once()
-	mockValue2.EXPECT().EInverseAdd(o, EOPPOSITE_FEATURE_BASE-EGENERIC_TYPE__EUPPER_BOUND, nil).Return(nil).Once()
+	mockValue1.EXPECT().EInverseRemove(o, EOPPOSITE_FEATURE_BASE-EGENERIC_TYPE__EUPPER_BOUND, nil, nil).Return(nil).Once()
+	mockValue2.EXPECT().EInverseAdd(o, EOPPOSITE_FEATURE_BASE-EGENERIC_TYPE__EUPPER_BOUND, nil, nil).Return(nil).Once()
 	mockAdapter.EXPECT().NotifyChanged(mock.Anything).Once()
 	o.SetEUpperBound(mockValue2)
 	mock.AssertExpectationsForObjects(t, mockAdapter, mockValue1, mockValue2)
@@ -297,12 +297,12 @@ func TestEGenericTypeESetFromID(t *testing.T) {
 	}
 	{
 		mockValue := NewMockEGenericType(t)
-		mockValue.EXPECT().EInverseAdd(o, EOPPOSITE_FEATURE_BASE-EGENERIC_TYPE__ELOWER_BOUND, mock.Anything).Return(nil).Once()
+		mockValue.EXPECT().EInverseAdd(o, EOPPOSITE_FEATURE_BASE-EGENERIC_TYPE__ELOWER_BOUND, nil, mock.Anything).Return(nil).Once()
 		o.ESetFromID(EGENERIC_TYPE__ELOWER_BOUND, mockValue)
 		assert.Equal(t, mockValue, o.EGetFromID(EGENERIC_TYPE__ELOWER_BOUND, false))
 		mock.AssertExpectationsForObjects(t, mockValue)
 
-		mockValue.EXPECT().EInverseRemove(o, EOPPOSITE_FEATURE_BASE-EGENERIC_TYPE__ELOWER_BOUND, mock.Anything).Return(nil).Once()
+		mockValue.EXPECT().EInverseRemove(o, EOPPOSITE_FEATURE_BASE-EGENERIC_TYPE__ELOWER_BOUND, nil, mock.Anything).Return(nil).Once()
 		o.ESetFromID(EGENERIC_TYPE__ELOWER_BOUND, nil)
 		mock.AssertExpectationsForObjects(t, mockValue)
 		assert.Nil(t, o.EGetFromID(EGENERIC_TYPE__ELOWER_BOUND, false))
@@ -311,7 +311,7 @@ func TestEGenericTypeESetFromID(t *testing.T) {
 		// list with a value
 		mockValue := NewMockEGenericType(t)
 		l := NewImmutableEList([]any{mockValue})
-		mockValue.EXPECT().EInverseAdd(o, EOPPOSITE_FEATURE_BASE-EGENERIC_TYPE__ETYPE_ARGUMENTS, mock.Anything).Return(nil).Once()
+		mockValue.EXPECT().EInverseAdd(o, EOPPOSITE_FEATURE_BASE-EGENERIC_TYPE__ETYPE_ARGUMENTS, nil, mock.Anything).Return(nil).Once()
 
 		// set list with new contents
 		o.ESetFromID(EGENERIC_TYPE__ETYPE_ARGUMENTS, l)
@@ -329,12 +329,12 @@ func TestEGenericTypeESetFromID(t *testing.T) {
 	}
 	{
 		mockValue := NewMockEGenericType(t)
-		mockValue.EXPECT().EInverseAdd(o, EOPPOSITE_FEATURE_BASE-EGENERIC_TYPE__EUPPER_BOUND, mock.Anything).Return(nil).Once()
+		mockValue.EXPECT().EInverseAdd(o, EOPPOSITE_FEATURE_BASE-EGENERIC_TYPE__EUPPER_BOUND, nil, mock.Anything).Return(nil).Once()
 		o.ESetFromID(EGENERIC_TYPE__EUPPER_BOUND, mockValue)
 		assert.Equal(t, mockValue, o.EGetFromID(EGENERIC_TYPE__EUPPER_BOUND, false))
 		mock.AssertExpectationsForObjects(t, mockValue)
 
-		mockValue.EXPECT().EInverseRemove(o, EOPPOSITE_FEATURE_BASE-EGENERIC_TYPE__EUPPER_BOUND, mock.Anything).Return(nil).Once()
+		mockValue.EXPECT().EInverseRemove(o, EOPPOSITE_FEATURE_BASE-EGENERIC_TYPE__EUPPER_BOUND, nil, mock.Anything).Return(nil).Once()
 		o.ESetFromID(EGENERIC_TYPE__EUPPER_BOUND, nil)
 		mock.AssertExpectationsForObjects(t, mockValue)
 		assert.Nil(t, o.EGetFromID(EGENERIC_TYPE__EUPPER_BOUND, false))
@@ -402,7 +402,7 @@ func TestEGenericTypeEBasicInverseRemove(t *testing.T) {
 	{
 		// initialize list with a mock object
 		mockObject := NewMockEGenericType(t)
-		mockObject.EXPECT().EInverseAdd(o, EOPPOSITE_FEATURE_BASE-EGENERIC_TYPE__ETYPE_ARGUMENTS, mock.Anything).Return(nil).Once()
+		mockObject.EXPECT().EInverseAdd(o, EOPPOSITE_FEATURE_BASE-EGENERIC_TYPE__ETYPE_ARGUMENTS, nil, mock.Anything).Return(nil).Once()
 
 		l := o.GetETypeArguments()
 		l.Add(mockObject)

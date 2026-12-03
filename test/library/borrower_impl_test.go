@@ -62,8 +62,7 @@ func TestBorrowerESetFromID(t *testing.T) {
 		mockValue := NewMockLendable(t)
 		l := ecore.NewImmutableEList([]any{mockValue})
 		mockValue.EXPECT().EIsProxy().Return(false).Once()
-		mockValue.EXPECT().EDerivedFeatureID(GetPackage().GetLendable(), LENDABLE__BORROWERS).Return(LENDABLE__BORROWERS).Once()
-		mockValue.EXPECT().EInverseAdd(o, LENDABLE__BORROWERS, mock.Anything).Return(nil).Once()
+		mockValue.EXPECT().EInverseAdd(o, LENDABLE__BORROWERS, GetPackage().GetLendable(), mock.Anything).Return(nil).Once()
 
 		// set list with new contents
 		o.ESetFromID(BORROWER__BORROWED, l)
@@ -120,8 +119,7 @@ func TestBorrowerEBasicInverseRemove(t *testing.T) {
 	{
 		// initialize list with a mock object
 		mockObject := NewMockLendable(t)
-		mockObject.EXPECT().EDerivedFeatureID(GetPackage().GetLendable(), LENDABLE__BORROWERS).Return(LENDABLE__BORROWERS).Once()
-		mockObject.EXPECT().EInverseAdd(o, LENDABLE__BORROWERS, mock.Anything).Return(nil).Once()
+		mockObject.EXPECT().EInverseAdd(o, LENDABLE__BORROWERS, GetPackage().GetLendable(), mock.Anything).Return(nil).Once()
 
 		l := o.GetBorrowed()
 		l.Add(mockObject)

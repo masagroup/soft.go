@@ -87,10 +87,10 @@ func (e *EPackageImpl) SetEFactoryInstance(newEFactoryInstance EFactory) {
 	if newEFactoryInstance != e.eFactoryInstance {
 		var notifications ENotificationChain
 		if oldEFactoryInstanceInternal, _ := e.eFactoryInstance.(EObjectInternal); oldEFactoryInstanceInternal != nil {
-			notifications = oldEFactoryInstanceInternal.EInverseRemove(e.AsEObject(), OppositeFeatureID(oldEFactoryInstanceInternal, func() EClass { return GetPackage().GetEFactory() }, EFACTORY__EPACKAGE), notifications)
+			notifications = oldEFactoryInstanceInternal.EInverseRemove(e.AsEObject(), EFACTORY__EPACKAGE, ecoreClassWhenBuilt(func() EClass { return GetPackage().GetEFactory() }), notifications)
 		}
 		if newEFactoryInstanceInternal, _ := newEFactoryInstance.(EObjectInternal); newEFactoryInstanceInternal != nil {
-			notifications = newEFactoryInstanceInternal.EInverseAdd(e.AsEObject(), OppositeFeatureID(newEFactoryInstanceInternal, func() EClass { return GetPackage().GetEFactory() }, EFACTORY__EPACKAGE), notifications)
+			notifications = newEFactoryInstanceInternal.EInverseAdd(e.AsEObject(), EFACTORY__EPACKAGE, ecoreClassWhenBuilt(func() EClass { return GetPackage().GetEFactory() }), notifications)
 		}
 		notifications = e.asBasics().basicSetEFactoryInstance(newEFactoryInstance, notifications)
 		if notifications != nil {
@@ -262,7 +262,7 @@ func (e *EPackageImpl) EBasicInverseAdd(otherEnd EObject, featureID int, notific
 		eFactoryInstance := e.eFactoryInstance
 		if eFactoryInstance != nil {
 			eFactoryInstanceInternal := eFactoryInstance.(EObjectInternal)
-			msgs = eFactoryInstanceInternal.EInverseRemove(e.AsEObject(), EOPPOSITE_FEATURE_BASE-EPACKAGE__EFACTORY_INSTANCE, msgs)
+			msgs = eFactoryInstanceInternal.EInverseRemove(e.AsEObject(), EOPPOSITE_FEATURE_BASE-EPACKAGE__EFACTORY_INSTANCE, nil, msgs)
 		}
 		return e.asBasics().basicSetEFactoryInstance(otherEnd.(EFactory), msgs)
 	case EPACKAGE__ESUB_PACKAGES:

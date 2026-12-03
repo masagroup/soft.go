@@ -94,18 +94,15 @@ func TestTeamGroupSet(t *testing.T) {
 
 	// first value
 	mockValue1 := tournament.NewMockGroup(t)
-	mockValue1.EXPECT().EDerivedFeatureID(tournament.GetPackage().GetGroup(), tournament.GROUP__TEAMS).Return(tournament.GROUP__TEAMS).Once()
-	mockValue1.EXPECT().EInverseAdd(o, tournament.GROUP__TEAMS, nil).Return(nil).Once()
+	mockValue1.EXPECT().EInverseAdd(o, tournament.GROUP__TEAMS, tournament.GetPackage().GetGroup(), nil).Return(nil).Once()
 	mockAdapter.EXPECT().NotifyChanged(mock.Anything).Once()
 	o.SetGroup(mockValue1)
 	mock.AssertExpectationsForObjects(t, mockAdapter, mockValue1)
 
 	// second value
 	mockValue2 := tournament.NewMockGroup(t)
-	mockValue1.EXPECT().EDerivedFeatureID(tournament.GetPackage().GetGroup(), tournament.GROUP__TEAMS).Return(tournament.GROUP__TEAMS).Once()
-	mockValue1.EXPECT().EInverseRemove(o, tournament.GROUP__TEAMS, nil).Return(nil).Once()
-	mockValue2.EXPECT().EDerivedFeatureID(tournament.GetPackage().GetGroup(), tournament.GROUP__TEAMS).Return(tournament.GROUP__TEAMS).Once()
-	mockValue2.EXPECT().EInverseAdd(o, tournament.GROUP__TEAMS, nil).Return(nil).Once()
+	mockValue1.EXPECT().EInverseRemove(o, tournament.GROUP__TEAMS, tournament.GetPackage().GetGroup(), nil).Return(nil).Once()
+	mockValue2.EXPECT().EInverseAdd(o, tournament.GROUP__TEAMS, tournament.GetPackage().GetGroup(), nil).Return(nil).Once()
 	mockAdapter.EXPECT().NotifyChanged(mock.Anything).Once()
 	o.SetGroup(mockValue2)
 	mock.AssertExpectationsForObjects(t, mockAdapter, mockValue1, mockValue2)
@@ -140,14 +137,12 @@ func TestTeamESetFromID(t *testing.T) {
 	assert.Panics(t, func() { o.ESetFromID(-1, nil) })
 	{
 		mockValue := tournament.NewMockGroup(t)
-		mockValue.EXPECT().EDerivedFeatureID(tournament.GetPackage().GetGroup(), tournament.GROUP__TEAMS).Return(tournament.GROUP__TEAMS).Once()
-		mockValue.EXPECT().EInverseAdd(o, tournament.GROUP__TEAMS, nil).Return(nil).Once()
+		mockValue.EXPECT().EInverseAdd(o, tournament.GROUP__TEAMS, tournament.GetPackage().GetGroup(), nil).Return(nil).Once()
 		o.ESetFromID(tournament.TEAM__GROUP, mockValue)
 		assert.Equal(t, mockValue, o.EGetFromID(tournament.TEAM__GROUP, false))
 		mock.AssertExpectationsForObjects(t, mockValue)
 
-		mockValue.EXPECT().EDerivedFeatureID(tournament.GetPackage().GetGroup(), tournament.GROUP__TEAMS).Return(tournament.GROUP__TEAMS).Once()
-		mockValue.EXPECT().EInverseRemove(o, tournament.GROUP__TEAMS, nil).Return(nil).Once()
+		mockValue.EXPECT().EInverseRemove(o, tournament.GROUP__TEAMS, tournament.GetPackage().GetGroup(), nil).Return(nil).Once()
 		o.ESetFromID(tournament.TEAM__GROUP, nil)
 		mock.AssertExpectationsForObjects(t, mockValue)
 		assert.Nil(t, o.EGetFromID(tournament.TEAM__GROUP, false))
@@ -187,8 +182,7 @@ func TestTeamEBasicInverseAdd(t *testing.T) {
 
 		mockObject2 := tournament.NewMockGroup(t)
 		mockObject2.EXPECT().EIsProxy().Return(false)
-		mockObject.EXPECT().EDerivedFeatureID(tournament.GetPackage().GetGroup(), tournament.GROUP__TEAMS).Return(tournament.GROUP__TEAMS).Once()
-		mockObject.EXPECT().EInverseRemove(o, tournament.GROUP__TEAMS, nil).Return(nil).Once()
+		mockObject.EXPECT().EInverseRemove(o, tournament.GROUP__TEAMS, tournament.GetPackage().GetGroup(), nil).Return(nil).Once()
 		o.EBasicInverseAdd(mockObject2, tournament.TEAM__GROUP, nil)
 		assert.Equal(t, mockObject2, o.GetGroup())
 		mock.AssertExpectationsForObjects(t, mockObject2)

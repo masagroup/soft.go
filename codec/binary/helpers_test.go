@@ -10,6 +10,9 @@
 package binary
 
 import (
+	"fmt"
+	"strings"
+
 	"github.com/masagroup/soft.go/codec/xmi"
 	"github.com/masagroup/soft.go/ecore"
 )
@@ -31,4 +34,28 @@ func loadPackage(packageFileName string) ecore.EPackage {
 	} else {
 		return nil
 	}
+}
+
+// borrowModel is a library of persons and books, Person.borrowed and Book.borrowers many to many
+type borrowModel struct {
+	ePackage                            ecore.EPackage
+	library, person, book               ecore.EClass
+	persons, books, borrowed, borrowers ecore.EReference
+}
+
+// describe returns the borrowed and borrowers lists of every person and book of library
+func (m *borrowModel) describe(library ecore.EObject) string {
+	var b strings.Builder
+	nameOf := func(o ecore.EObject) any { return o.EGet(o.EClass().GetEStructuralFeatureFromName("name")) }
+	for _, pair := range []struct{ owners, list ecore.EReference }{{m.persons, m.borrowed}, {m.books, m.borrowers}} {
+		for _, owner := range library.EGet(pair.owners).(ecore.EList).ToArray() {
+			o := owner.(ecore.EObject)
+			fmt.Fprintf(&b, "%v.%s=[", nameOf(o), pair.list.GetName())
+			for _, v := range o.EGet(pair.list).(ecore.EList).ToArray() {
+				fmt.Fprintf(&b, "%v ", nameOf(v.(ecore.EObject)))
+			}
+			b.WriteString("] ")
+		}
+	}
+	return b.String()
 }

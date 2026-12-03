@@ -67,6 +67,14 @@ func (l *notifierAdapterList) DidRemove(index int, elem any) {
 	adapter.UnSetTarget(notifier)
 }
 
+// DidClear removes each old adapter as DidRemove, as EMF's AbstractEList.didClear: the adapters
+// were neither told nor unset (audit A09).
+func (l *notifierAdapterList) DidClear(oldObjects []any) {
+	for i, elem := range oldObjects {
+		l.DidRemove(i, elem)
+	}
+}
+
 type AbstractENotifier struct {
 	interfaces any
 }

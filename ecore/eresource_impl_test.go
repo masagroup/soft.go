@@ -285,8 +285,8 @@ func TestResourceUnloadDetachesContents(t *testing.T) {
 	require.True(t, r.IsLoaded())
 
 	adapter.EXPECT().NotifyChanged(mock.Anything).Maybe()
-	// unset by EAdapters().Clear() once it unsets the targets (audit A09)
-	adapter.EXPECT().UnSetTarget(child).Maybe()
+	// EAdapters().Clear() unsets the targets (audit A09)
+	adapter.EXPECT().UnSetTarget(child).Once()
 	r.Unload()
 	assert.False(t, r.IsLoaded())
 	assert.Equal(t, 0, r.GetContents().Size())

@@ -73,6 +73,14 @@ func (d *Decoder) DecodeObject() (eObject ecore.EObject, err error) {
 }
 
 func (d *Decoder) decodeTopObject() {
+	// the last line of defence: the input is checked before it is set, a panic left is an error
+	// (audit G07)
+	defer func() {
+		if r := recover(); r != nil {
+			d.error(fmt.Sprintf("Invalid input: %v", r))
+			d.failed = true
+		}
+	}()
 	d.decoder = json.NewDecoder(d.reader)
 	d.decoder.UseNumber()
 	d.packageRegistry = ecore.GetPackageRegistry()
@@ -109,7 +117,7 @@ func (d *Decoder) decodeObject(eType ecore.EClass) ecore.EObject {
 				if !ok {
 					return nil
 				}
-				if eClass = d.getClass(name); eClass == nil {
+				if eClass = d.getClass(name); eClass == nil || !d.isInstantiable(eClass, eType) {
 					skip = true
 				}
 				if !skip {
@@ -256,7 +264,7 @@ func (d *Decoder) decodeReference(eObject ecore.EObject, eFeature ecore.EStructu
 
 	eClass := featureClass(eFeature)
 	if len(className) > 0 {
-		if eClass = d.getClass(className); eClass == nil {
+		if eClass = d.getClass(className); eClass == nil || !d.isOfType(eClass, featureClass(eFeature)) {
 			return
 		}
 	}
@@ -288,6 +296,9 @@ func (d *Decoder) resolveReferences() {
 		eTarget := d.getEObject(reference.fragment)
 		if eTarget == nil {
 			d.error("Unresolved reference '" + reference.fragment + "'")
+			continue
+		}
+		if !d.isOfType(eTarget.EClass(), featureClass(reference.feature)) {
 			continue
 		}
 		if reference.position < 0 {
@@ -327,6 +338,41 @@ func (d *Decoder) getClass(name string) ecore.EClass {
 		return nil
 	}
 	return eClass
+}
+
+// isInstantiable returns whether an object of eClass can be created and set in a feature of
+// eType, or reports why not: an abstract class, or one of another type, panicked (audit G07)
+func (d *Decoder) isInstantiable(eClass ecore.EClass, eType ecore.EClass) bool {
+	if eClass.IsAbstract() || eClass.IsInterface() {
+		d.error("Abstract class '" + eClass.GetName() + "'")
+		return false
+	}
+	return d.isOfType(eClass, eType)
+}
+
+// isOfType returns whether an object of eClass can be set in a feature of eType, nil for the root,
+// or reports why not. A package may be loaded twice, by the registry and through another package:
+// a class of the same name and namespace is the same type.
+func (d *Decoder) isOfType(eClass ecore.EClass, eType ecore.EClass) bool {
+	if eType == nil || eType == ecore.GetPackage().GetEObject() || eType.IsSuperTypeOf(eClass) || isSameClass(eClass, eType) {
+		return true
+	}
+	for superType := range eClass.GetEAllSuperTypes().All() {
+		if isSameClass(superType.(ecore.EClass), eType) {
+			return true
+		}
+	}
+	d.error("Invalid type: an object of class '" + eClass.GetName() + "' is not a '" + eType.GetName() + "'")
+	return false
+}
+
+// isSameClass returns whether two classes have the same name in packages of the same namespace
+func isSameClass(eClass ecore.EClass, other ecore.EClass) bool {
+	if eClass.GetName() != other.GetName() {
+		return false
+	}
+	ePackage, otherPackage := eClass.GetEPackage(), other.GetEPackage()
+	return ePackage != nil && otherPackage != nil && ePackage.GetNsURI() == otherPackage.GetNsURI()
 }
 
 // getDefaultClass returns eType for an object without "eClass", if it can be instantiated.

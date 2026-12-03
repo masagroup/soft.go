@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"sync"
 	"time"
 
 	"github.com/chebyrash/promise"
@@ -132,7 +133,10 @@ func (r *sqlDecoderObjectManager) registerObject(ecore.EObject, bool) {
 
 type sqlDecoder struct {
 	*sqlBase
+	// classDataMap is guarded by classDataMutex: the decoder of a store is used by its concurrent
+	// readers (audit I04)
 	classDataMap     map[ecore.EClass]*sqlDecoderClassData
+	classDataMutex   sync.Mutex
 	packageRegistry  ecore.EPackageRegistry
 	sqlIDManager     DecoderIDManager
 	sqlObjectManager sqlObjectManager
@@ -285,6 +289,8 @@ func (c *sqlDecoderClassData) create() (ecore.EObject, error) {
 }
 
 func (d *sqlDecoder) getDecoderClassData(eClass ecore.EClass) *sqlDecoderClassData {
+	d.classDataMutex.Lock()
+	defer d.classDataMutex.Unlock()
 	classData, isClassData := d.classDataMap[eClass]
 	if !isClassData {
 		classData = &sqlDecoderClassData{

@@ -22,7 +22,7 @@ const (
 	OPTION_DECODER_WITH_OBJECTS  = "DECODER_WITH_OBJECTS"  // decoder with objects
 	OPTION_DECODER_DB_PATH       = "DECODER_DB_PATH"
 	OPTION_LOGGER                = "LOGGER"
-	OPTION_OPERATION_TIMEOUT     = "OPERATION_TIMEOUT" // store : duration an operation waits for the writer before failing with ErrStoreOperationTimeout ( time.Duration )
+	OPTION_OPERATION_TIMEOUT     = "OPERATION_TIMEOUT" // store : duration an operation waits for the writer waiting for the lock of an object, ten times that for a writer otherwise busy, before failing with ErrStoreOperationTimeout ( time.Duration )
 	OPTION_MAX_ALLOC_SIZE        = "MAX_ALLOC_SIZE"
 	OPTION_COMMIT_MAX_OPERATIONS = "COMMIT_MAX_OPERATIONS" // store : operations after which the writer commits when its queue is never empty ( int )
 	OPTION_COMMIT_MAX_DURATION   = "COMMIT_MAX_DURATION"   // store : duration after which the writer commits when its queue is never empty ( time.Duration )

@@ -497,18 +497,22 @@ var ErrStoreFailed = errors.New("sql store failed")
 // the operation timeout. A read is then not executed, a write is still executed
 var ErrStoreOperationTimeout = errors.New("sql store operation timeout")
 
-func backupDB(dstConn, srcConn *sqlite.Conn) error {
+func backupDB(dstConn, srcConn *sqlite.Conn) (err error) {
 	backup, err := sqlite.NewBackup(dstConn, "main", srcConn, "main")
 	if err != nil {
 		return err
 	}
+	defer func() {
+		// closed on error too: an unfinished backup keeps both connections busy, and they fail
+		// to close (audit I05)
+		if closeErr := backup.Close(); err == nil {
+			err = closeErr
+		}
+	}()
 	if more, err := backup.Step(-1); err != nil {
 		return err
 	} else if more {
 		return errors.New("full backup step with remaining pages")
-	}
-	if err := backup.Close(); err != nil {
-		return err
 	}
 	return nil
 }
@@ -942,6 +946,9 @@ const (
 	defaultCommitMaxDuration = time.Second
 	// maxOperationErrors is the number of errors kept for the next Flush
 	maxOperationErrors = 100
+	// maxOperationTimeouts is the number of operation timeouts an operation waits for a writer
+	// that does not wait for a lock
+	maxOperationTimeouts = 10
 )
 
 // WaitOperations waits for all the pending operations to be executed and committed.
@@ -1063,7 +1070,11 @@ func (s *Store) pendingOperation(object ecore.EObject, feature ecore.EStructural
 	return nil
 }
 
-// await waits for an enqueued operation to be executed
+// await waits for an enqueued operation to be executed. It gives up when the writer has waited
+// for the lock of an object for the operation timeout: the caller may hold it (a store list read
+// while the writer encodes its owner), and it releases it. A writer only busy or behind is waited
+// for, up to maxOperationTimeouts times the timeout: an operation giving up returns no value,
+// which its caller takes for the content of the store (audit I03).
 func (s *Store) await(op *operation) (any, error) {
 	if op.done == nil {
 		return nil, fmt.Errorf("operation %s was not created withWait", op.cmd)
@@ -1072,21 +1083,39 @@ func (s *Store) await(op *operation) (any, error) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
+	start := time.Now()
 	timer := time.NewTimer(s.timeoutOperation)
 	defer timer.Stop()
-	select {
-	case <-op.done:
-		return op.result, op.err
-	case <-ctx.Done():
-		return nil, ctx.Err()
-	case <-timer.C:
-		// the caller may hold a lock the writer needs (a store list read while the writer
-		// encodes its owner) : it stops waiting and releases it. A read not executed yet is
-		// skipped, a write is executed anyway
-		op.abandoned.Store(true)
-		s.loggerOperations.Error("timeout", zap.Int64("goid", goid.Get()), zap.Object("operation", &operationMarshaler{op: op}), zap.Duration("timeout", s.timeoutOperation))
-		return nil, ErrStoreOperationTimeout
+	for {
+		select {
+		case <-op.done:
+			return op.result, op.err
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-timer.C:
+		}
+		next := s.timeoutOperation
+		if lockWaitStart := s.lockWaitStart.Load(); lockWaitStart != 0 {
+			lockWait := time.Since(time.Unix(0, lockWaitStart))
+			if lockWait >= s.timeoutOperation {
+				return s.abandon(op, "the writer waits for the lock of an object")
+			}
+			next = s.timeoutOperation - lockWait
+		}
+		if time.Since(start) >= maxOperationTimeouts*s.timeoutOperation {
+			return s.abandon(op, "the writer is busy")
+		}
+		timer.Reset(next)
 	}
+}
+
+// abandon stops waiting for op: a read not executed yet is skipped, a write is executed anyway.
+// The next Flush reports it.
+func (s *Store) abandon(op *operation, reason string) (any, error) {
+	op.abandoned.Store(true)
+	s.loggerOperations.Error("timeout", zap.Int64("goid", goid.Get()), zap.Object("operation", &operationMarshaler{op: op}), zap.Duration("timeout", s.timeoutOperation), zap.String("reason", reason))
+	s.addError(fmt.Errorf("%w: %s: %s", ErrStoreOperationTimeout, op.cmd, reason))
+	return nil, ErrStoreOperationTimeout
 }
 
 // canReadConcurrently is true when a read doesn't depend on a pending or uncommitted
@@ -1117,13 +1146,19 @@ func (s *Store) canReadConcurrently(op *operation) bool {
 
 // execute executes an operation :
 // - from the writer goroutine (an operation calling the store), now on the writer connection
-// - a read independent of the pending writes, now on a pool connection
+// - a read independent of the pending writes, now on a pool connection: the one of a read of
+// the goroutine being executed (from the body of an All loop), or another one
 // - otherwise by the writer, waiting for its result if the operation was created withWait
 func (s *Store) execute(op *operation) (any, error) {
 	if goid.Get() == s.writerGoid.Load() {
 		return op.fn()
 	}
 	if op.type_ == operationRead && s.canReadConcurrently(op) {
+		if s.boundConn() != nil {
+			// a second connection taken while this one is held may never come, all of them
+			// being held by goroutines waiting for one too (audit I02)
+			return s.executeOnBound(op)
+		}
 		return s.executeConcurrently(op)
 	}
 	s.enqueue(op)
@@ -1131,6 +1166,24 @@ func (s *Store) execute(op *operation) (any, error) {
 		return nil, nil
 	}
 	return s.await(op)
+}
+
+// executeOnBound executes a read on the connection bound to the current goroutine, which is
+// executing another read
+func (s *Store) executeOnBound(op *operation) (result any, err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			result, err = nil, s.panicError(op, r)
+		}
+	}()
+	if e := s.loggerOperations.Check(zap.DebugLevel, "execute"); e != nil {
+		e.Write(zap.Int64("goid", goid.Get()), zap.Object("operation", &operationMarshaler{op: op}))
+	}
+	result, err = op.fn()
+	if err != nil {
+		s.loggerOperations.Error("error", zap.Object("operation", &operationMarshaler{op: op}), zap.Error(err))
+	}
+	return
 }
 
 // executeConcurrently executes a read on a pool connection, in the current goroutine
@@ -1272,11 +1325,10 @@ func (s *Store) executeOperation(op *operation) {
 		op.err = err
 		return
 	}
-	if op.commitBefore {
-		s.commit()
-	}
-	if op.flush {
-		// committed first : the errors collected include the ones of the commit
+	if op.flush || op.commitBefore {
+		// committed first : the errors collected include the ones of the commit. Executed out of
+		// a transaction: SQLite refuses a backup of a connection in a write transaction, as
+		// Serialize makes of a big database (audit I05)
 		s.commit()
 		op.result, op.err = op.fn()
 		return

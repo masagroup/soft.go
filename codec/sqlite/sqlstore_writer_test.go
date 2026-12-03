@@ -605,22 +605,32 @@ func TestSQLStore_Writer_CommitError(t *testing.T) {
 
 func TestSQLStore_Writer_OperationTimeout(t *testing.T) {
 	core, logs := observer.New(zap.WarnLevel)
-	// The waits after release() are operations too, bounded by the same timeout: it leaves the
-	// writer time to run the operation it held and the wait, on a busy machine. With 20 ms, the
-	// wait timed out about once in 150 runs, more on CI runners.
+	// The waits after release() are operations too, bounded by the same timeout: ten times it for
+	// a busy writer leaves it time to run the operation it held and the wait, on a busy machine.
+	timeout := 50 * time.Millisecond
 	s, dbPath, _, _ := newWriterTestStore(t, map[string]any{
 		OPTION_LOGGER:            zap.New(core),
-		OPTION_OPERATION_TIMEOUT: 250 * time.Millisecond,
+		OPTION_OPERATION_TIMEOUT: timeout,
 	})
 	defer s.Close()
 
-	// the writer is blocked longer than the timeout : the wait fails, the write is executed anyway
+	// the writer is busy longer than the timeout, not waiting for a lock: the wait goes on
 	release := blockWriter(t, s)
-	require.ErrorIs(t, s.ExecuteQuery(context.Background(), "UPDATE lendable SET copies=5 WHERE lendableID=6", nil), ErrStoreOperationTimeout)
-	require.Equal(t, 1, logs.FilterMessage("timeout").Len())
-	release()
+	time.AfterFunc(3*timeout, release)
+	require.NoError(t, s.ExecuteQuery(context.Background(), "UPDATE lendable SET copies=5 WHERE lendableID=6", nil))
+	require.Equal(t, 0, logs.FilterMessage("timeout").Len())
 	require.NoError(t, s.WaitOperations(context.Background(), nil))
 	require.Equal(t, 5, countCopies(t, dbPath, 6))
+
+	// the writer is busy longer than ten times the timeout : the wait fails, the write is executed
+	// anyway, and the next flush reports the timeout
+	release = blockWriter(t, s)
+	require.ErrorIs(t, s.ExecuteQuery(context.Background(), "UPDATE lendable SET copies=6 WHERE lendableID=6", nil), ErrStoreOperationTimeout)
+	require.Equal(t, 1, logs.FilterMessage("timeout").Len())
+	release()
+	require.ErrorIs(t, s.WaitOperations(context.Background(), nil), ErrStoreOperationTimeout)
+	require.NoError(t, s.WaitOperations(context.Background(), nil))
+	require.Equal(t, 6, countCopies(t, dbPath, 6))
 
 	// a read timing out is not executed
 	release = blockWriter(t, s)
@@ -633,7 +643,7 @@ func TestSQLStore_Writer_OperationTimeout(t *testing.T) {
 	}), ErrStoreOperationTimeout)
 	require.Equal(t, 2, logs.FilterMessage("timeout").Len())
 	release()
-	require.NoError(t, s.WaitOperations(context.Background(), nil))
+	require.ErrorIs(t, s.WaitOperations(context.Background(), nil), ErrStoreOperationTimeout)
 	require.False(t, read)
 
 	// a context done before the timeout stops the wait
@@ -641,7 +651,7 @@ func TestSQLStore_Writer_OperationTimeout(t *testing.T) {
 	defer release()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Millisecond)
 	defer cancel()
-	require.ErrorIs(t, s.ExecuteQuery(ctx, "UPDATE lendable SET copies=6 WHERE lendableID=6", nil), context.DeadlineExceeded)
+	require.ErrorIs(t, s.ExecuteQuery(ctx, "UPDATE lendable SET copies=7 WHERE lendableID=6", nil), context.DeadlineExceeded)
 	require.Equal(t, 2, logs.FilterMessage("timeout").Len())
 }
 

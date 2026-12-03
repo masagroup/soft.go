@@ -15,6 +15,8 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"time"
+	"unicode/utf8"
 )
 
 // EFactoryExt is the extension of the model object 'EFactory'
@@ -85,7 +87,8 @@ func (eFactory *EFactoryExt) CreateFromString(eDataType EDataType, literalValue 
 			panic(fmt.Errorf("the value '%v' is not a valid literal of '%v': %w", literalValue, eDataType.GetName(), err))
 		}
 	}
-	switch getInstanceTypeName(eDataType) {
+	instanceTypeName := getInstanceTypeName(eDataType)
+	switch instanceTypeName {
 	case "float64", "java.lang.Double", "double":
 		value, err := strconv.ParseFloat(literalValue, 64)
 		check(err)
@@ -137,9 +140,78 @@ func (eFactory *EFactoryExt) CreateFromString(eDataType EDataType, literalValue 
 		value, err := hex.DecodeString(literalValue)
 		check(err)
 		return value
+	case "uint":
+		value, err := strconv.ParseUint(literalValue, 10, strconv.IntSize)
+		check(err)
+		return uint(value)
+	case "uint32":
+		value, err := strconv.ParseUint(literalValue, 10, 32)
+		check(err)
+		return uint32(value)
+	case "uint16":
+		value, err := strconv.ParseUint(literalValue, 10, 16)
+		check(err)
+		return uint16(value)
+	case "uint8":
+		value, err := strconv.ParseUint(literalValue, 10, 8)
+		check(err)
+		return uint8(value)
+	case "byte", "java.lang.Byte":
+		// a signed or an unsigned byte, as EcoreFactory EByte
+		value, err := strconv.ParseInt(literalValue, 10, 16)
+		if err == nil && (value < -128 || value > 255) {
+			err = fmt.Errorf("%v is out of the range of a byte", value)
+		}
+		check(err)
+		return byte(value)
+	case "char", "java.lang.Character":
+		// a code or a character, as EMF and EcoreFactory EChar
+		value, err := strconv.ParseInt(literalValue, 10, 32)
+		if err != nil {
+			if r, size := utf8.DecodeRuneInString(literalValue); size > 0 && r < 256 {
+				return byte(r)
+			}
+		} else if value < 0 || value > 255 {
+			err = fmt.Errorf("%v is out of the range of a byte", value)
+		} else {
+			return byte(value)
+		}
+		check(err)
+	case "rune":
+		// a code or a character
+		value, err := strconv.ParseInt(literalValue, 10, 32)
+		if err != nil {
+			if r, size := utf8.DecodeRuneInString(literalValue); size > 0 && r != utf8.RuneError {
+				return r
+			}
+		}
+		check(err)
+		return rune(value)
+	case "*time/time.Time", "*time.Time", "java.util.Date":
+		// the layouts of EcoreFactory EDate
+		if literalValue == "" {
+			return (*time.Time)(nil)
+		}
+		var err error
+		for _, layout := range dateLayouts {
+			var t time.Time
+			if t, err = time.Parse(layout, literalValue); err == nil {
+				return &t
+			}
+		}
+		check(err)
 	}
 
-	panic("CreateFromString not implemented")
+	panic(fmt.Sprintf("data type '%v' (instance type '%v') is not supported", eDataType.GetName(), instanceTypeName))
+}
+
+// dateLayouts are the layouts EcoreFactory EDate reads.
+var dateLayouts = []string{
+	time.RFC3339Nano,
+	"2006-01-02T15:04:05.000-0700",
+	"2006-01-02T15:04:05",
+	"2006-01-02T15:04",
+	"2006-01-02",
 }
 
 func (eFactory *EFactoryExt) ConvertToString(eDataType EDataType, instanceValue any) string {
@@ -207,8 +279,28 @@ func (eFactory *EFactoryExt) ConvertToString(eDataType EDataType, instanceValue 
 		if v, ok := instanceValue.([]byte); ok {
 			return strings.ToUpper(hex.EncodeToString(v))
 		}
-	default:
-		panic("ConvertToString not implemented")
+	case "byte", "java.lang.Byte":
+		// signed, as EcoreFactory EByte
+		if v, ok := instanceValue.(byte); ok {
+			return strconv.FormatInt(int64(int8(v)), 10)
+		}
+	case "char", "java.lang.Character":
+		// the code, as EMF
+		if v, ok := instanceValue.(byte); ok {
+			return strconv.FormatInt(int64(v), 10)
+		}
+	case "*time/time.Time", "*time.Time", "java.util.Date":
+		// as EcoreFactory EDate
+		switch v := instanceValue.(type) {
+		case *time.Time:
+			if v == nil {
+				return ""
+			}
+			return v.UTC().Format("2006-01-02T15:04:05.000Z")
+		case time.Time:
+			return v.UTC().Format("2006-01-02T15:04:05.000Z")
+		}
 	}
+	// any other value is printed, as EMF toString
 	return fmt.Sprint(instanceValue)
 }

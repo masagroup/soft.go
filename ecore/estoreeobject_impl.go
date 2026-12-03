@@ -15,8 +15,6 @@ import (
 	"sync/atomic"
 )
 
-var unitializedContainer EObject = newEObjectImpl()
-
 // EStoreEObjectImpl is an EObject whose values are kept in a store set on it (SetEStore), and
 // cached when it caches (SetCache). Its values and the store lists of its many-valued features
 // are kept in the compact cache of CompactEStoreEObjectImpl, read without lock.
@@ -256,6 +254,11 @@ func (o *EStoreEObjectImpl) EDynamicGet(dynamicFeatureID int) any {
 func (o *EStoreEObjectImpl) EDynamicSet(dynamicFeatureID int, value any) {
 	o.mutex.Lock()
 	defer o.mutex.Unlock()
+	o.eDynamicSetLocked(dynamicFeatureID, value)
+}
+
+// eDynamicSetLocked is EDynamicSet, mutex held.
+func (o *EStoreEObjectImpl) eDynamicSetLocked(dynamicFeatureID int, value any) {
 	eFeature := o.eDynamicFeature(dynamicFeatureID)
 	config := o.config.Load()
 	if store := config.getStore(); store != nil && !eFeature.IsTransient() {
@@ -267,18 +270,28 @@ func (o *EStoreEObjectImpl) EDynamicSet(dynamicFeatureID int, value any) {
 		}
 	}
 	// cached, or no store or transient feature: the cache is the only place of the value
+	if value == nil {
+		// a value read before is not cached after the set (audit E04)
+		o.unsetCached(dynamicFeatureID)
+		return
+	}
 	o.setCached(dynamicFeatureID, value)
 }
 
 func (o *EStoreEObjectImpl) EDynamicUnset(dynamicFeatureID int) {
 	o.mutex.Lock()
 	defer o.mutex.Unlock()
-	// retrieve previous value and unset properties
-	o.unsetCached(dynamicFeatureID)
+	o.eDynamicUnsetLocked(dynamicFeatureID)
+}
+
+// eDynamicUnsetLocked is EDynamicUnset, mutex held.
+func (o *EStoreEObjectImpl) eDynamicUnsetLocked(dynamicFeatureID int) {
 	eFeature := o.eDynamicFeature(dynamicFeatureID)
 	if store := o.config.Load().getStore(); store != nil && !eFeature.IsTransient() {
 		store.UnSet(o.AsEObject(), eFeature)
 	}
+	// after the store: a value read from the store before is not cached after the unset (audit E04)
+	o.unsetCached(dynamicFeatureID)
 }
 
 func (o *EStoreEObjectImpl) eDynamicFeature(dynamicFeatureID int) EStructuralFeature {

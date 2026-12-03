@@ -10,7 +10,9 @@
 package ecore
 
 import (
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 )
@@ -152,4 +154,41 @@ func TestEClassSuperTypesLattice(t *testing.T) {
 	eAttribute.SetName("attribute")
 	classes[0].GetEStructuralFeatures().Add(eAttribute)
 	assert.Equal(t, []any{eAttribute}, last.GetEAllAttributes().ToArray())
+}
+
+// Two goroutines reading the classes of a cycle from different classes do not deadlock: each
+// holds the build of its class and finds the other one holding the build of the next class
+// (audit C09).
+func TestEClassSuperTypesCycle_ConcurrentReads(t *testing.T) {
+	for range 300 {
+		a, aAttribute, aOperation := newCycleClass("a")
+		b, bAttribute, bOperation := newCycleClass("b")
+		a.GetESuperTypes().Add(b)
+		b.GetESuperTypes().Add(a)
+		done := make(chan struct{})
+		var group sync.WaitGroup
+		for _, eClass := range []EClass{a, b} {
+			group.Go(func() { readDerived(eClass) })
+		}
+		go func() {
+			group.Wait()
+			close(done)
+		}()
+		select {
+		case <-done:
+		case <-time.After(5 * time.Second):
+			t.Fatal("deadlock: the reads of the classes of a cycle did not end")
+		}
+		// each class has its own features, and the ones of the other class when that one
+		// was built first
+		for _, c := range []struct {
+			eClass    EClass
+			attribute EAttribute
+			operation EOperation
+		}{{a, aAttribute, aOperation}, {b, bAttribute, bOperation}} {
+			assert.True(t, c.eClass.GetEAllStructuralFeatures().Contains(c.attribute))
+			assert.True(t, c.eClass.GetEAllAttributes().Contains(c.attribute))
+			assert.True(t, c.eClass.GetEAllOperations().Contains(c.operation))
+		}
+	}
 }

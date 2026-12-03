@@ -41,6 +41,9 @@ type EClassExt struct {
 	// may take the build mutex of a super class, never its own twice. Reads of built values
 	// never take it.
 	buildMutex sync.Mutex
+	// buildOwner is the build holding buildMutex, nil when none: a build finds with it the builds
+	// it would wait for in a cycle of super types (see enterBuild).
+	buildOwner atomic.Pointer[eClassBuild]
 
 	subClassesMutex sync.Mutex
 	subClasses      []eClassSubClasses
@@ -162,25 +165,85 @@ var (
 )
 
 // eClassHierarchy builds the values derived from the super types of a class, for the build of the
-// same value in its sub classes: path holds the classes whose build is in progress in the calling
-// goroutine. A class of path is in a cycle of super types, an invalid model: its value is nil,
-// neither built again nor waited for (its build mutex is held), and the recursion over the super
-// types ends, as EMF ends it with the classes whose computation is in progress.
+// same value in its sub classes: build is the build in progress in the calling goroutine. A class
+// whose build mutex build holds, or whose build mutex is held by a build waiting, through the
+// builds of other goroutines, for a class of build, is in a cycle of super types, an invalid model:
+// its value is nil, neither built again nor waited for (waiting would deadlock), and the recursion
+// over the super types ends, as EMF ends it with the classes whose computation is in progress.
 type eClassHierarchy interface {
-	getEAllSuperTypes(path []*EClassExt) EList
-	getEAllAttributes(path []*EClassExt) EList
-	getEAllReferences(path []*EClassExt) EList
-	getEAllOperations(path []*EClassExt) EList
-	getEAllStructuralFeatures(path []*EClassExt) EList
+	getEAllSuperTypes(build *eClassBuild) EList
+	getEAllAttributes(build *eClassBuild) EList
+	getEAllReferences(build *eClassBuild) EList
+	getEAllOperations(build *eClassBuild) EList
+	getEAllStructuralFeatures(build *eClassBuild) EList
 }
 
-// superValue returns the value derived from superClass for the build of the classes of path: by
-// eClassHierarchy when superClass implements it, nil for a class of path
-func superValue(superClass EClass, path []*EClassExt, internal func(eClassHierarchy, []*EClassExt) EList, public func(EClass) EList) EList {
+// superValue returns the value derived from superClass for build: by eClassHierarchy when
+// superClass implements it, nil for a class in a cycle with the classes of build
+func superValue(superClass EClass, build *eClassBuild, internal func(eClassHierarchy, *eClassBuild) EList, public func(EClass) EList) EList {
 	if hierarchy, ok := superClass.(eClassHierarchy); ok {
-		return internal(hierarchy, path)
+		return internal(hierarchy, build)
 	}
 	return public(superClass)
+}
+
+// eClassBuild is a build of derived values in progress in one goroutine: it holds the build mutex
+// of each class it builds, each one a sub class of the next, and waits for the build mutex of at
+// most one more class. Builds take the build mutexes from the sub classes to the super classes:
+// builds wait for one another in a cycle only when the super types are in a cycle.
+type eClassBuild struct {
+	waiting atomic.Pointer[EClassExt]
+}
+
+// maxBuildWaitChain bounds the walk of the builds waiting for one another: a longer chain is not
+// one the calling build is part of.
+const maxBuildWaitChain = 1024
+
+// enterBuild takes the build mutex of the class for build, a new build when nil, and returns the
+// build. It returns nil, without the mutex, when the build mutex is held by build, or by a build
+// waiting, through the builds of other goroutines, for a class of build: the class is then in a
+// cycle of super types with the classes of build, and waiting for it would deadlock.
+func (eClass *EClassExt) enterBuild(build *eClassBuild) *eClassBuild {
+	if build == nil {
+		build = &eClassBuild{}
+	}
+	if !eClass.buildMutex.TryLock() {
+		// published before reading the owners: of two builds closing a cycle, the last one to wait
+		// finds the other one waiting
+		build.waiting.Store(eClass)
+		deadlock := eClass.buildWaitsFor(build)
+		if !deadlock {
+			eClass.buildMutex.Lock()
+		}
+		build.waiting.Store(nil)
+		if deadlock {
+			return nil
+		}
+	}
+	eClass.buildOwner.Store(build)
+	return build
+}
+
+// exitBuild releases the build mutex taken by enterBuild.
+func (eClass *EClassExt) exitBuild() {
+	eClass.buildOwner.Store(nil)
+	eClass.buildMutex.Unlock()
+}
+
+// buildWaitsFor reports whether the build holding the build mutex of the class is build, or waits
+// for it through the builds of other goroutines.
+func (eClass *EClassExt) buildWaitsFor(build *eClassBuild) bool {
+	for c, i := eClass, 0; c != nil && i < maxBuildWaitChain; i++ {
+		switch owner := c.buildOwner.Load(); owner {
+		case nil:
+			return false
+		case build:
+			return true
+		default:
+			c = owner.waiting.Load()
+		}
+	}
+	return false
 }
 
 type eSuperAdapter struct {
@@ -242,10 +305,10 @@ func (eClass *EClassExt) Initialize() {
 	eClass.adapter = &eSuperAdapter{class: eClass}
 	eClass.EAdapters().Add(eClass.adapter)
 	// created now, not at the first access: the lists the derived values are built from are read
-	// without lock, and a lazy creation would race between readers. The operations stay lazy: they
-	// are read under the build mutex of the class, and most models have none.
+	// without lock, and a lazy creation would race between readers.
 	eClass.GetESuperTypes()
 	eClass.GetEStructuralFeatures()
+	eClass.GetEOperations()
 }
 
 func (eClass *EClassExt) IsSuperTypeOf(someClass EClass) bool {
@@ -339,23 +402,23 @@ func (eClass *EClassExt) GetEAllStructuralFeatures() EList {
 	return eClass.getEAllStructuralFeatures(nil)
 }
 
-func (eClass *EClassExt) getEAllStructuralFeatures(path []*EClassExt) EList {
-	if features := eClass.features(path); features != nil {
+func (eClass *EClassExt) getEAllStructuralFeatures(build *eClassBuild) EList {
+	if features := eClass.features(build); features != nil {
 		return features.list
 	}
 	return nil
 }
 
-// features returns the features of the class, nil for a class of path (see eClassHierarchy)
-func (eClass *EClassExt) features(path []*EClassExt) *eClassFeatures {
+// features returns the features of the class, nil for a class in a cycle with build (see eClassHierarchy)
+func (eClass *EClassExt) features(build *eClassBuild) *eClassFeatures {
 	if value, ok := eClass.allStructuralFeatures.load(); ok {
 		return value
 	}
-	if slices.Contains(path, eClass) {
+	if build = eClass.enterBuild(build); build == nil {
 		return nil
 	}
-	path = append(path, eClass)
-	return eClass.allStructuralFeatures.get(func() *eClassFeatures { return eClass.buildEAllStructuralFeatures(path) })
+	defer eClass.exitBuild()
+	return eClass.allStructuralFeatures.get(func() *eClassFeatures { return eClass.buildEAllStructuralFeatures(build) })
 }
 
 func (eClass *EClassExt) GetEAllAttributes() EList {
@@ -365,23 +428,23 @@ func (eClass *EClassExt) GetEAllAttributes() EList {
 	return eClass.attributes(nil).eAllAttributes
 }
 
-func (eClass *EClassExt) getEAllAttributes(path []*EClassExt) EList {
-	if attributes := eClass.attributes(path); attributes != nil {
+func (eClass *EClassExt) getEAllAttributes(build *eClassBuild) EList {
+	if attributes := eClass.attributes(build); attributes != nil {
 		return attributes.eAllAttributes
 	}
 	return nil
 }
 
-// attributes returns the attributes of the class, nil for a class of path (see eClassHierarchy)
-func (eClass *EClassExt) attributes(path []*EClassExt) *eClassAttributes {
+// attributes returns the attributes of the class, nil for a class in a cycle with build (see eClassHierarchy)
+func (eClass *EClassExt) attributes(build *eClassBuild) *eClassAttributes {
 	if value, ok := eClass.allAttributes.load(); ok {
 		return value
 	}
-	if slices.Contains(path, eClass) {
+	if build = eClass.enterBuild(build); build == nil {
 		return nil
 	}
-	path = append(path, eClass)
-	return eClass.allAttributes.get(func() *eClassAttributes { return eClass.buildEAllAttributes(path) })
+	defer eClass.exitBuild()
+	return eClass.allAttributes.get(func() *eClassAttributes { return eClass.buildEAllAttributes(build) })
 }
 
 func (eClass *EClassExt) GetEAttributes() EList {
@@ -405,23 +468,23 @@ func (eClass *EClassExt) GetEAllReferences() EList {
 	return eClass.references(nil).eAllReferences
 }
 
-func (eClass *EClassExt) getEAllReferences(path []*EClassExt) EList {
-	if references := eClass.references(path); references != nil {
+func (eClass *EClassExt) getEAllReferences(build *eClassBuild) EList {
+	if references := eClass.references(build); references != nil {
 		return references.eAllReferences
 	}
 	return nil
 }
 
-// references returns the references of the class, nil for a class of path (see eClassHierarchy)
-func (eClass *EClassExt) references(path []*EClassExt) *eClassReferences {
+// references returns the references of the class, nil for a class in a cycle with build (see eClassHierarchy)
+func (eClass *EClassExt) references(build *eClassBuild) *eClassReferences {
 	if value, ok := eClass.allReferences.load(); ok {
 		return value
 	}
-	if slices.Contains(path, eClass) {
+	if build = eClass.enterBuild(build); build == nil {
 		return nil
 	}
-	path = append(path, eClass)
-	return eClass.allReferences.get(func() *eClassReferences { return eClass.buildEAllReferences(path) })
+	defer eClass.exitBuild()
+	return eClass.allReferences.get(func() *eClassReferences { return eClass.buildEAllReferences(build) })
 }
 
 func (eClass *EClassExt) GetEReferences() EList {
@@ -452,15 +515,15 @@ func (eClass *EClassExt) GetEAllOperations() EList {
 	return eClass.getEAllOperations(nil)
 }
 
-func (eClass *EClassExt) getEAllOperations(path []*EClassExt) EList {
+func (eClass *EClassExt) getEAllOperations(build *eClassBuild) EList {
 	if value, ok := eClass.allOperations.load(); ok {
 		return value
 	}
-	if slices.Contains(path, eClass) {
+	if build = eClass.enterBuild(build); build == nil {
 		return nil
 	}
-	path = append(path, eClass)
-	return eClass.allOperations.get(func() EList { return eClass.buildEAllOperations(path) })
+	defer eClass.exitBuild()
+	return eClass.allOperations.get(func() EList { return eClass.buildEAllOperations(build) })
 }
 
 func (eClass *EClassExt) GetEAllSuperTypes() EList {
@@ -470,15 +533,15 @@ func (eClass *EClassExt) GetEAllSuperTypes() EList {
 	return eClass.getEAllSuperTypes(nil)
 }
 
-func (eClass *EClassExt) getEAllSuperTypes(path []*EClassExt) EList {
+func (eClass *EClassExt) getEAllSuperTypes(build *eClassBuild) EList {
 	if value, ok := eClass.allSuperTypes.load(); ok {
 		return value
 	}
-	if slices.Contains(path, eClass) {
+	if build = eClass.enterBuild(build); build == nil {
 		return nil
 	}
-	path = append(path, eClass)
-	return eClass.allSuperTypes.get(func() EList { return eClass.buildEAllSuperTypes(path) })
+	defer eClass.exitBuild()
+	return eClass.allSuperTypes.get(func() EList { return eClass.buildEAllSuperTypes(build) })
 }
 
 func (eClass *EClassExt) GetEContainmentFeatures() EList {
@@ -591,16 +654,14 @@ func (eClass *EClassExt) buildFeaturesSubSet() *eClassFeaturesSubSet {
 	}
 }
 
-// buildEAllAttributes builds the attributes of the class, the last class of path
-func (eClass *EClassExt) buildEAllAttributes(path []*EClassExt) *eClassAttributes {
-	eClass.buildMutex.Lock()
-	defer eClass.buildMutex.Unlock()
+// buildEAllAttributes builds the attributes of the class, under its build mutex
+func (eClass *EClassExt) buildEAllAttributes(build *eClassBuild) *eClassAttributes {
 	attributes := []any{}
 	allAttributes := []any{}
 	var eIDAttribute EAttribute = nil
 	seen := map[any]struct{}{}
 	for itClass := eClass.GetESuperTypes().Iterator(); itClass.HasNext(); {
-		superAttributes := superValue(itClass.Next().(EClass), path, eClassHierarchy.getEAllAttributes, EClass.GetEAllAttributes)
+		superAttributes := superValue(itClass.Next().(EClass), build, eClassHierarchy.getEAllAttributes, EClass.GetEAllAttributes)
 		if superAttributes == nil {
 			continue
 		}
@@ -635,15 +696,13 @@ func (eClass *EClassExt) buildEAllAttributes(path []*EClassExt) *eClassAttribute
 	}
 }
 
-// buildEAllReferences builds the references of the class, the last class of path
-func (eClass *EClassExt) buildEAllReferences(path []*EClassExt) *eClassReferences {
-	eClass.buildMutex.Lock()
-	defer eClass.buildMutex.Unlock()
+// buildEAllReferences builds the references of the class, under its build mutex
+func (eClass *EClassExt) buildEAllReferences(build *eClassBuild) *eClassReferences {
 	allReferences := []any{}
 	references := []any{}
 	seen := map[any]struct{}{}
 	for itClass := eClass.GetESuperTypes().Iterator(); itClass.HasNext(); {
-		if superReferences := superValue(itClass.Next().(EClass), path, eClassHierarchy.getEAllReferences, EClass.GetEAllReferences); superReferences != nil {
+		if superReferences := superValue(itClass.Next().(EClass), build, eClassHierarchy.getEAllReferences, EClass.GetEAllReferences); superReferences != nil {
 			allReferences = appendUnique(allReferences, seen, superReferences.ToArray())
 		}
 	}
@@ -683,14 +742,12 @@ func (eClass *EClassExt) buildEAllCrossReferences() EList {
 	return NewImmutableEList(allCrossReferences)
 }
 
-// buildEAllOperations builds the operations of the class, the last class of path
-func (eClass *EClassExt) buildEAllOperations(path []*EClassExt) EList {
-	eClass.buildMutex.Lock()
-	defer eClass.buildMutex.Unlock()
+// buildEAllOperations builds the operations of the class, under its build mutex
+func (eClass *EClassExt) buildEAllOperations(build *eClassBuild) EList {
 	allOperations := []any{}
 	seen := map[any]struct{}{}
 	for itClass := eClass.GetESuperTypes().Iterator(); itClass.HasNext(); {
-		if superOperations := superValue(itClass.Next().(EClass), path, eClassHierarchy.getEAllOperations, EClass.GetEAllOperations); superOperations != nil {
+		if superOperations := superValue(itClass.Next().(EClass), build, eClassHierarchy.getEAllOperations, EClass.GetEAllOperations); superOperations != nil {
 			allOperations = appendUnique(allOperations, seen, superOperations.ToArray())
 		}
 	}
@@ -710,14 +767,12 @@ func (eClass *EClassExt) buildEAllOperations(path []*EClassExt) EList {
 	return NewImmutableEList(allOperations)
 }
 
-// buildEAllStructuralFeatures builds the structural features of the class, the last class of path
-func (eClass *EClassExt) buildEAllStructuralFeatures(path []*EClassExt) *eClassFeatures {
-	eClass.buildMutex.Lock()
-	defer eClass.buildMutex.Unlock()
+// buildEAllStructuralFeatures builds the structural features of the class, under its build mutex
+func (eClass *EClassExt) buildEAllStructuralFeatures(build *eClassBuild) *eClassFeatures {
 	allFeatures := []any{}
 	seen := map[any]struct{}{}
 	for itClass := eClass.GetESuperTypes().Iterator(); itClass.HasNext(); {
-		if superFeatures := superValue(itClass.Next().(EClass), path, eClassHierarchy.getEAllStructuralFeatures, EClass.GetEAllStructuralFeatures); superFeatures != nil {
+		if superFeatures := superValue(itClass.Next().(EClass), build, eClassHierarchy.getEAllStructuralFeatures, EClass.GetEAllStructuralFeatures); superFeatures != nil {
 			allFeatures = appendUnique(allFeatures, seen, superFeatures.ToArray())
 		}
 	}
@@ -739,15 +794,13 @@ func (eClass *EClassExt) buildEAllStructuralFeatures(path []*EClassExt) *eClassF
 	return &eClassFeatures{list: NewImmutableEList(allFeatures), slice: slice}
 }
 
-// buildEAllSuperTypes builds the super types of the class, the last class of path
-func (eClass *EClassExt) buildEAllSuperTypes(path []*EClassExt) EList {
-	eClass.buildMutex.Lock()
-	defer eClass.buildMutex.Unlock()
+// buildEAllSuperTypes builds the super types of the class, under its build mutex
+func (eClass *EClassExt) buildEAllSuperTypes(build *eClassBuild) EList {
 	allSuperTypes := []any{}
 	seen := map[any]struct{}{}
 	for itClass := eClass.GetESuperTypes().Iterator(); itClass.HasNext(); {
 		superClass := itClass.Next().(EClass)
-		if superTypes := superValue(superClass, path, eClassHierarchy.getEAllSuperTypes, EClass.GetEAllSuperTypes); superTypes != nil {
+		if superTypes := superValue(superClass, build, eClassHierarchy.getEAllSuperTypes, EClass.GetEAllSuperTypes); superTypes != nil {
 			allSuperTypes = appendUnique(allSuperTypes, seen, superTypes.ToArray())
 		}
 		allSuperTypes = appendUnique(allSuperTypes, seen, []any{superClass})

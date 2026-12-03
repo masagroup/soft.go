@@ -10,6 +10,7 @@
 package ecore
 
 import (
+	"sync"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -104,4 +105,18 @@ func TestEDataTypeExtGetInstanceTypeName(t *testing.T) {
 	mockEAnnotation.EXPECT().GetDetails().Return(mockEMap).Once()
 	mockEMap.EXPECT().GetValue("instanceTypeName").Return("type")
 	assert.Equal(t, "type", getInstanceTypeName(mockEDataType))
+}
+
+// The default value of a data type of unknown instance type is read without write: concurrent
+// readers do not race (audit C08).
+func TestEDataTypeExtDefaultValueConcurrentReaders(t *testing.T) {
+	d := newEDataTypeExt()
+	d.SetInstanceTypeName("time.Time")
+	var group sync.WaitGroup
+	for range 8 {
+		group.Go(func() {
+			assert.Nil(t, d.GetDefaultValue())
+		})
+	}
+	group.Wait()
 }

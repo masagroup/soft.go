@@ -284,8 +284,8 @@ func (c *compactCache) featureValues() []cachedFeatureValue {
 // not checked: a cache a clear made stale is dropped by the clear before it returns, and a read
 // meanwhile is a read before the clear; a cache published in place of no cache is published empty
 // (replace), and holds a value only once its writer found the object at its epoch after it. A
-// cache of an epoch newer than the object, which EStoreEObjectImpl publishes before advancing the
-// epoch of the object, is read.
+// cache of an epoch newer than the object, which EStoreEObjectImpl.reconfigure and unsetCached
+// publish before advancing the epoch of the object, is read.
 func (o *CompactEStoreEObjectImpl) visibleCache() *compactCache {
 	return o.cache.Load()
 }
@@ -393,20 +393,29 @@ func (o *CompactEStoreEObjectImpl) cacheIfAbsentAt(epoch uint64, featureID int, 
 	}
 }
 
-// unsetCached removes the cached value of featureID.
+// unsetCached removes the cached value of featureID, written to nil or unset in the store before,
+// and advances the epoch of the object: a value of the object read from the store before the
+// write is not cached after it (audit E04). A reader caches its value unless a value other than
+// nil is cached: it would cache the value the store no longer has in place of no value, or of
+// nil. The other cached values are kept, in a copy of the cache at the next epoch, published
+// before the epoch as by EStoreEObjectImpl.reconfigure.
 func (o *CompactEStoreEObjectImpl) unsetCached(featureID int) {
 	for {
 		epoch := o.epoch.Load()
 		c, base, ok := o.cacheAt(epoch)
 		if !ok {
+			// a cache of the next epoch, published by another writer before its epoch
 			continue
 		}
-		if _, cached := base.get(featureID); !cached {
-			return
+		// sealed: a value cached in place meanwhile is in the copy, without featureID
+		base.seal()
+		next, _ := base.copyWith(epoch+1, featureID, nil, compactUnset, 0)
+		if !o.cache.CompareAndSwap(c, next) {
+			continue
 		}
-		if _, replaced := o.replace(c, base, epoch, featureID, nil, compactUnset); replaced {
-			return
-		}
+		// fails only after a ClearCache advanced the epoch meanwhile: the clear drops next
+		o.epoch.CompareAndSwap(epoch, epoch+1)
+		return
 	}
 }
 
@@ -414,12 +423,13 @@ func (o *CompactEStoreEObjectImpl) unsetCached(featureID int) {
 // epoch of the object first: the cached values are stale at once, and a value read from the store
 // before the clear is not cached after it, by a reader that missed the cache before (audit E02).
 // The stale cache is then dropped, unless replaced meanwhile: the object keeps no cache, nor
-// anything else, for its epoch.
+// anything else, for its epoch. A cache of the epoch of the clear is dropped too: unsetCached may
+// have published it, with the values of before the clear, before the clear advanced the epoch.
 func (o *CompactEStoreEObjectImpl) ClearCache() {
 	epoch := o.epoch.Add(1)
 	for {
 		c := o.cache.Load()
-		if c == nil || c.epoch >= epoch || o.cache.CompareAndSwap(c, nil) {
+		if c == nil || c.epoch > epoch || o.cache.CompareAndSwap(c, nil) {
 			return
 		}
 	}

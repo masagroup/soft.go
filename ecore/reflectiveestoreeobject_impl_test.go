@@ -10,6 +10,7 @@
 package ecore
 
 import (
+	"sync"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -141,4 +142,21 @@ func TestReflectiveEStoreEObjectImpl_SetAndUnset(t *testing.T) {
 	assert.False(t, o.EIsSetFromID(0))
 
 	mock.AssertExpectationsForObjects(t, mockClass, mockAttribute, mockStore)
+}
+
+// The container is read from the store by the first readers, which publish it without race
+// (audit E09).
+func TestReflectiveEStoreEObjectImpl_ContainerConcurrentReaders(t *testing.T) {
+	for range 100 {
+		o := newTestReflectiveEStoreEObject(newHybridTestStore())
+		var group sync.WaitGroup
+		for range 4 {
+			group.Go(func() {
+				assert.Nil(t, o.EInternalContainer())
+				assert.Equal(t, -1, o.EInternalContainerFeatureID())
+				assert.Nil(t, o.EResource())
+			})
+		}
+		group.Wait()
+	}
 }

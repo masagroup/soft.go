@@ -11,6 +11,7 @@ package ecore
 
 import (
 	"sync"
+	"sync/atomic"
 )
 
 type internalReflectiveEStoreEObjectImpl interface {
@@ -22,7 +23,7 @@ type internalReflectiveEStoreEObjectImpl interface {
 // All values (persistent cache and transient values) are held as strong references.
 //
 // Deprecated: use CompactEStoreEObjectImpl, which behaves the same with less memory
-// (80 bytes instead of 112, and only the cached values instead of a slot per feature) and lets
+// (64 bytes instead of 120, and only the cached values instead of a slot per feature) and lets
 // the concrete type create its lists and maps (CreateList, CreateMap). A concrete type that needs
 // ELockProvider for the SQL encoder provides Lock and Unlock. ReflectiveEStoreEObjectImpl will be
 // removed in the next major version.
@@ -35,11 +36,16 @@ type ReflectiveEStoreEObjectImpl struct {
 	mutex sync.Mutex
 	// lockedLists are the store lists locked by Lock, guarded by mutex
 	lockedLists []*EStoreList
+	// container is the container of the object and its feature ID, nil while not known, in place
+	// of the packed fields of ReflectiveEObjectImpl: it is read from the store by the first
+	// reader, and published with a compare-and-swap, as readers do not take a lock (audit E09).
+	container atomic.Pointer[compactContainer]
 }
 
 func (o *ReflectiveEStoreEObjectImpl) Initialize() {
 	o.ReflectiveEObjectImpl.Initialize()
-	o.ESetInternalContainer(unitializedContainer, -1)
+	// the container is not known yet (nil)
+	o.container.Store(nil)
 }
 
 func (o *ReflectiveEStoreEObjectImpl) asInternal() internalReflectiveEStoreEObjectImpl {
@@ -162,55 +168,59 @@ func (o *ReflectiveEStoreEObjectImpl) createMap(feature EStructuralFeature, stor
 }
 
 func (o *ReflectiveEStoreEObjectImpl) ESetInternalContainer(newContainer EObject, newContainerFeatureID int) {
-	o.ReflectiveEObjectImpl.ESetInternalContainer(newContainer, newContainerFeatureID)
+	o.container.Store(&compactContainer{container: newContainer, featureID: newContainerFeatureID})
 	o.setContainerInStore()
 }
 
 func (o *ReflectiveEStoreEObjectImpl) EInternalContainer() EObject {
-	o.initializeContainerFromStore()
-	return o.ReflectiveEObjectImpl.EInternalContainer()
+	return o.loadContainer().container
 }
 
 func (o *ReflectiveEStoreEObjectImpl) EInternalContainerFeatureID() int {
-	o.initializeContainerFromStore()
-	return o.ReflectiveEObjectImpl.EInternalContainerFeatureID()
+	return o.loadContainer().featureID
 }
 
-func (o *ReflectiveEStoreEObjectImpl) initializeContainerFromStore() {
-	if o.ReflectiveEObjectImpl.EInternalContainer() == unitializedContainer {
-		if store := o.getStore(); store != nil {
-			container, feature := store.GetContainer(o.AsEObject())
-			if container != nil && feature != nil {
-				featureID := EOPPOSITE_FEATURE_BASE - container.EClass().GetFeatureID(feature)
-				if reference, _ := feature.(EReference); reference != nil {
-					if opposite := reference.GetEOpposite(); opposite != nil {
-						featureID = o.AsEObject().EClass().GetFeatureID(opposite)
-					}
+// loadContainer returns the container of the object, read from the store while not known, none
+// without store. It writes nothing but the published container, with a compare-and-swap: a
+// container set meanwhile wins.
+func (o *ReflectiveEStoreEObjectImpl) loadContainer() *compactContainer {
+	if c := o.container.Load(); c != nil {
+		return c
+	}
+	loaded := noContainer
+	if store := o.getStore(); store != nil {
+		if container, feature := store.GetContainer(o.AsEObject()); container != nil && feature != nil {
+			featureID := EOPPOSITE_FEATURE_BASE - container.EClass().GetFeatureID(feature)
+			if reference, _ := feature.(EReference); reference != nil {
+				if opposite := reference.GetEOpposite(); opposite != nil {
+					featureID = o.AsEObject().EClass().GetFeatureID(opposite)
 				}
-				o.ReflectiveEObjectImpl.ESetInternalContainer(container, featureID)
-			} else {
-				o.ReflectiveEObjectImpl.ESetInternalContainer(nil, -1)
 			}
-		} else {
-			o.ReflectiveEObjectImpl.ESetInternalContainer(nil, -1)
+			loaded = &compactContainer{container: container, featureID: featureID}
 		}
 	}
+	if o.container.CompareAndSwap(nil, loaded) {
+		return loaded
+	}
+	return o.container.Load()
 }
 
+// setContainerInStore writes the container of the object in its store, when it is known: an
+// unknown container is the one the store has.
 func (o *ReflectiveEStoreEObjectImpl) setContainerInStore() {
 	if store := o.getStore(); store != nil {
-		container := o.ReflectiveEObjectImpl.EInternalContainer()
-		containerFeatureID := o.ReflectiveEObjectImpl.EInternalContainerFeatureID()
-		if container != unitializedContainer {
-			var containerFeature EStructuralFeature
-			if container != nil {
-				if containerFeatureID <= EOPPOSITE_FEATURE_BASE {
-					containerFeature = container.EClass().GetEStructuralFeature(EOPPOSITE_FEATURE_BASE - containerFeatureID)
-				} else {
-					containerFeature = o.AsEObject().EClass().GetEStructuralFeature(containerFeatureID).(EReference).GetEOpposite()
-				}
-			}
-			store.SetContainer(o.AsEObject(), container, containerFeature)
+		c := o.container.Load()
+		if c == nil {
+			return
 		}
+		var containerFeature EStructuralFeature
+		if container := c.container; container != nil {
+			if c.featureID <= EOPPOSITE_FEATURE_BASE {
+				containerFeature = container.EClass().GetEStructuralFeature(EOPPOSITE_FEATURE_BASE - c.featureID)
+			} else {
+				containerFeature = o.AsEObject().EClass().GetEStructuralFeature(c.featureID).(EReference).GetEOpposite()
+			}
+		}
+		store.SetContainer(o.AsEObject(), c.container, containerFeature)
 	}
 }

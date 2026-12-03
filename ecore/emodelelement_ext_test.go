@@ -10,6 +10,7 @@
 package ecore
 
 import (
+	"sync"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -29,4 +30,40 @@ func TestEModelElementGetAnnotation(t *testing.T) {
 	assert.Equal(t, a2, m.GetEAnnotation("a2"))
 	assert.Equal(t, nil, m.GetEAnnotation("a"))
 	mock.AssertExpectationsForObjects(t, a1, a2)
+}
+
+// The annotations of a model element are created at the first access: concurrent first readers
+// do not race, and all read the one list (audit C12).
+func TestEModelElementExtAnnotationsConcurrentReaders(t *testing.T) {
+	e := newEDataTypeExt()
+	lists := make(chan EList, 8)
+	var group sync.WaitGroup
+	for range cap(lists) {
+		group.Go(func() {
+			assert.Nil(t, e.GetEAnnotation("source"))
+			lists <- e.GetEAnnotations()
+			assert.Nil(t, e.GetEAnnotation("source"))
+		})
+	}
+	group.Wait()
+	close(lists)
+	want := <-lists
+	for l := range lists {
+		assert.Same(t, want, l)
+	}
+}
+
+func TestEModelElementExtAnnotationsIsSet(t *testing.T) {
+	e := newEModelElementExt()
+	assert.False(t, e.EIsSetFromID(EMODEL_ELEMENT__EANNOTATIONS))
+	assert.Equal(t, 0, e.GetEAnnotations().Size())
+	assert.False(t, e.EIsSetFromID(EMODEL_ELEMENT__EANNOTATIONS))
+	a := newEAnnotationImpl()
+	a.SetSource("source")
+	e.GetEAnnotations().Add(a)
+	assert.True(t, e.EIsSetFromID(EMODEL_ELEMENT__EANNOTATIONS))
+	assert.Same(t, a, e.GetEAnnotation("source"))
+	assert.Equal(t, e.GetEAnnotations(), e.EGetFromID(EMODEL_ELEMENT__EANNOTATIONS, true))
+	e.EUnsetFromID(EMODEL_ELEMENT__EANNOTATIONS)
+	assert.Nil(t, e.GetEAnnotation("source"))
 }

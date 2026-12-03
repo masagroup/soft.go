@@ -9,60 +9,73 @@
 
 package ecore
 
+import "sync"
+
+// EPackageRegistryImpl is safe for concurrent use: lookups take no lock, and a supplied package
+// is made once, by the first lookup of its nsURI.
 type EPackageRegistryImpl struct {
-	packages  map[string]any
-	factories map[string]EFactory
+	packages  sync.Map // nsURI -> EPackage or *packageSupplier
+	factories sync.Map // nsURI -> EFactory
 	delegate  EPackageRegistry
 }
 
+// packageSupplier is a supplier registered with PutSupplier. Its first successful call makes the
+// package that replaces it in the registry; concurrent lookups wait for that call.
+type packageSupplier struct {
+	mutex    sync.Mutex
+	supplier func() EPackage
+	pack     EPackage
+}
+
 func NewEPackageRegistryImpl() *EPackageRegistryImpl {
-	r := &EPackageRegistryImpl{
-		packages: map[string]any{},
-	}
-	return r
+	return &EPackageRegistryImpl{}
 }
 
 func NewEPackageRegistryImplWithDelegate(delegate EPackageRegistry) *EPackageRegistryImpl {
-	r := &EPackageRegistryImpl{
-		packages: map[string]any{},
-		delegate: delegate,
-	}
-	return r
+	return &EPackageRegistryImpl{delegate: delegate}
 }
 
 func (r *EPackageRegistryImpl) RegisterPackage(pack EPackage) {
-	r.packages[pack.GetNsURI()] = pack
+	r.packages.Store(pack.GetNsURI(), pack)
 }
 
 func (r *EPackageRegistryImpl) UnregisterPackage(pack EPackage) {
-	delete(r.packages, pack.GetNsURI())
+	r.packages.Delete(pack.GetNsURI())
 }
 
 func (r *EPackageRegistryImpl) PutPackage(nsURI string, pack EPackage) {
-	r.packages[nsURI] = pack
+	r.packages.Store(nsURI, pack)
 }
 
 func (r *EPackageRegistryImpl) PutSupplier(nsURI string, supplier func() EPackage) {
-	r.packages[nsURI] = supplier
+	r.packages.Store(nsURI, &packageSupplier{supplier: supplier})
 }
 
 func (r *EPackageRegistryImpl) RemovePackage(nsURI string) {
-	delete(r.packages, nsURI)
+	r.packages.Delete(nsURI)
 }
 
 func (r *EPackageRegistryImpl) doGetPackage(nsURI string) EPackage {
-	if p := r.packages[nsURI]; p != nil {
-		if pack, _ := p.(EPackage); pack != nil {
-			return pack
-		} else if f, _ := p.(func() EPackage); f != nil {
+	switch p := r.loadPackage(nsURI).(type) {
+	case EPackage:
+		return p
+	case *packageSupplier:
+		p.mutex.Lock()
+		defer p.mutex.Unlock()
+		if p.pack == nil {
 			// the supplied package replaces its supplier: the next lookups return the same package
-			if pack := f(); pack != nil {
-				r.packages[nsURI] = pack
-				return pack
+			if p.pack = p.supplier(); p.pack != nil {
+				r.packages.CompareAndSwap(nsURI, p, p.pack)
 			}
 		}
+		return p.pack
 	}
 	return nil
+}
+
+func (r *EPackageRegistryImpl) loadPackage(nsURI string) any {
+	p, _ := r.packages.Load(nsURI)
+	return p
 }
 
 func (r *EPackageRegistryImpl) GetPackage(nsURI string) EPackage {
@@ -75,14 +88,11 @@ func (r *EPackageRegistryImpl) GetPackage(nsURI string) EPackage {
 }
 
 func (r *EPackageRegistryImpl) PutFactory(nsURI string, factory EFactory) {
-	if r.factories == nil {
-		r.factories = map[string]EFactory{}
-	}
-	r.factories[nsURI] = factory
+	r.factories.Store(nsURI, factory)
 }
 
 func (r *EPackageRegistryImpl) RemoveFactory(nsURI string) {
-	delete(r.factories, nsURI)
+	r.factories.Delete(nsURI)
 }
 
 func (r *EPackageRegistryImpl) RegisterFactory(factory EFactory) {
@@ -106,8 +116,8 @@ func getFactoryNsURI(factory EFactory) string {
 // GetFactory returns the factory registered for nsURI (PutFactory), else the factory instance of
 // the package of nsURI, else the factory of the delegate registry.
 func (r *EPackageRegistryImpl) GetFactory(nsURI string) EFactory {
-	if f := r.factories[nsURI]; f != nil {
-		return f
+	if f, _ := r.factories.Load(nsURI); f != nil {
+		return f.(EFactory)
 	} else if p := r.doGetPackage(nsURI); p != nil {
 		return p.GetEFactoryInstance()
 	} else if r.delegate != nil {

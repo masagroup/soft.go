@@ -108,11 +108,13 @@ func (e *Encoder) encodeObject(eObject ecore.EObject) {
 	}
 }
 
-func (e *Encoder) encodeObjectReference(eObject ecore.EObject) {
+func (e *Encoder) encodeObjectReference(eObject ecore.EObject, reference string) {
+	e.w.beginObject()
 	e.w.key("eClass")
 	e.w.stringValue(e.getClassName(eObject.EClass()))
 	e.w.key("eRef")
-	e.w.stringValue(e.getReference(eObject))
+	e.w.stringValue(reference)
+	e.w.endObject()
 }
 
 func (e *Encoder) encodeFeatureValue(eObject ecore.EObject, eFeature ecore.EStructuralFeature) {
@@ -164,20 +166,22 @@ func (e *Encoder) encodeFeatureValue(eObject ecore.EObject, eFeature ecore.EStru
 		}
 		e.w.endArray()
 	case jfkObjectReference:
+		// an object without reference is not written: getReference reports it (audit G11)
 		if eValue, _ := value.(ecore.EObject); eValue != nil {
-			e.w.key(eFeature.GetName())
-			e.w.beginObject()
-			e.encodeObjectReference(eValue)
-			e.w.endObject()
+			if reference, ok := e.getReference(eValue); ok {
+				e.w.key(eFeature.GetName())
+				e.encodeObjectReference(eValue, reference)
+			}
 		}
 	case jfkObjectReferenceList:
 		l := value.(ecore.EList)
 		e.w.key(eFeature.GetName())
 		e.w.beginArray()
 		for it := l.Iterator(); it.HasNext(); {
-			e.w.beginObject()
-			e.encodeObjectReference(it.Next().(ecore.EObject))
-			e.w.endObject()
+			eValue := it.Next().(ecore.EObject)
+			if reference, ok := e.getReference(eValue); ok {
+				e.encodeObjectReference(eValue, reference)
+			}
 		}
 		e.w.endArray()
 	}
@@ -204,15 +208,19 @@ func (e *Encoder) getData(value any, f ecore.EStructuralFeature) (string, bool) 
 	}
 }
 
-func (e *Encoder) getReference(eObject ecore.EObject) string {
+// getReference returns the reference to eObject and true, or false when it has none: an object in no
+// resource and without id is a dangling reference, an error of the save, as the XML codec reports it
+// (audit G11)
+func (e *Encoder) getReference(eObject ecore.EObject) (string, bool) {
 	eInternal, _ := eObject.(ecore.EObjectInternal)
 	if eInternal == nil {
-		return ""
+		e.handleDanglingReference(eObject)
+		return "", false
 	}
 	// EncodeObject: a reference to the root or to one of its descendants is relative to the root
 	// (audit G09)
 	if e.objectRoot != nil && !eInternal.EIsProxy() && ecore.IsAncestor(e.objectRoot, eObject) {
-		return "#" + getRootFragment(e.objectRoot, eInternal)
+		return "#" + getRootFragment(e.objectRoot, eInternal), true
 	}
 	objectURI := eInternal.EProxyURI()
 	if objectURI == nil {
@@ -221,7 +229,8 @@ func (e *Encoder) getReference(eObject ecore.EObject) string {
 			if e.resource != nil && e.resource.GetObjectIDManager() != nil && e.resource.GetObjectIDManager().GetID(eObject) != nil {
 				objectURI = e.getResourceReference(e.resource, eObject)
 			} else {
-				return ""
+				e.handleDanglingReference(eObject)
+				return "", false
 			}
 		} else {
 			objectURI = e.getResourceReference(eOtherResource, eObject)
@@ -244,10 +253,14 @@ func (e *Encoder) getReference(eObject ecore.EObject) string {
 			e.errorFn(ecore.NewEDiagnosticImpl(
 				"Unable to reference an object of class '"+eObject.EClass().GetName()+"' outside the encoded object: its resource has no uri",
 				e.location(), 0, 0))
-			return ""
+			return "", false
 		}
 	}
-	return reference
+	return reference, true
+}
+
+func (e *Encoder) handleDanglingReference(eObject ecore.EObject) {
+	e.errorFn(ecore.NewEDiagnosticImpl(fmt.Sprintf("Object '%p' is not contained in a resource.", eObject), e.location(), 0, 0))
 }
 
 // getRootFragment returns the fragment of eObject relative to root, a descendant of root or root

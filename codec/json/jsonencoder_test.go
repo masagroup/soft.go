@@ -229,3 +229,38 @@ func TestJSONEncoder_MaxDepth(t *testing.T) {
 		require.Error(t, err)
 	}
 }
+
+// a reference to an object in no resource and without id is a dangling reference: an error of the
+// save and no reference, as the XML codec reports it (audit G11)
+func TestJSONEncoder_DanglingReference(t *testing.T) {
+	f := ecore.GetFactory()
+	ePackage := f.CreateEPackage()
+	ePackage.SetName("graph")
+	ePackage.SetNsURI("http://graph")
+	ePackage.SetEFactoryInstance(f.CreateEFactory())
+	eNode := f.CreateEClass()
+	eNode.SetName("Node")
+	ePackage.GetEClassifiers().Add(eNode)
+	eTarget := f.CreateEReference()
+	eTarget.SetName("target")
+	eTarget.SetEType(eNode)
+	eNode.GetEStructuralFeatures().Add(eTarget)
+	eTargets := f.CreateEReference()
+	eTargets.SetName("targets")
+	eTargets.SetEType(eNode)
+	eTargets.SetUpperBound(ecore.UNBOUNDED_MULTIPLICITY)
+	eNode.GetEStructuralFeatures().Add(eTargets)
+
+	eRoot := ePackage.GetEFactoryInstance().Create(eNode)
+	eDangling := ePackage.GetEFactoryInstance().Create(eNode)
+	eRoot.ESet(eTarget, eDangling)
+	eRoot.EGet(eTargets).(ecore.EList).Add(eDangling)
+	eResource := ecore.NewEResourceSetImpl().CreateResource(ecore.NewURI("file:///graph.json"))
+	eResource.GetContents().Add(eRoot)
+
+	var buffer bytes.Buffer
+	NewEncoder(eResource, &buffer, nil).EncodeResource()
+	require.Equal(t, 2, eResource.GetErrors().Size())
+	assert.Contains(t, diagnosticError(eResource.GetErrors()), "is not contained in a resource")
+	assert.Equal(t, `{"eClass":"http://graph#//Node","targets":[]}`, buffer.String())
+}

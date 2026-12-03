@@ -427,3 +427,16 @@ func TestBasicENotifyingList_Unsettable(t *testing.T) {
 	l.Unset()
 	assert.False(t, l.IsSet())
 }
+
+func TestBasicNotifyingListAddAllItself(t *testing.T) {
+	// the notification has the added elements, not the list after the insertion (audit B11)
+	l := newNotifyingListTestFromData(t, []any{1, 2})
+	l.isUnique = false
+	l.mockNotifier.EXPECT().ENotify(mock.MatchedBy(func(n ENotification) bool {
+		return n.GetEventType() == ADD_MANY &&
+			reflect.DeepEqual(n.GetNewValue(), []any{1, 2}) &&
+			n.GetPosition() == 2
+	})).Once()
+	assert.True(t, l.AddAll(l))
+	assert.Equal(t, []any{1, 2, 1, 2}, l.ToArray())
+}

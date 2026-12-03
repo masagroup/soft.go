@@ -6,6 +6,7 @@ import (
 	"github.com/masagroup/soft.go/ecore"
 	"io"
 	"io/fs"
+	"net/url"
 	"os"
 	"path/filepath"
 )
@@ -50,6 +51,17 @@ func sqlTmpDB(prefix string) (string, error) {
 		}
 		return f, nil
 	}
+}
+
+// sqlMemoryDB returns the uri of a new shared-cache memory database, named after prefix. A memory
+// database is shared by its name in the whole process: a name of its own keeps two codecs, or two
+// stores, from using one database (audit H07, I01).
+func sqlMemoryDB(prefix string) (string, error) {
+	randBytes := make([]byte, 16)
+	if _, err := rand.Read(randBytes); err != nil {
+		return "", err
+	}
+	return "file:" + url.PathEscape(prefix+"."+hex.EncodeToString(randBytes)) + "?mode=memory&cache=shared", nil
 }
 
 func (d *Codec) NewEncoder(resource ecore.EResource, w io.Writer, options map[string]any) ecore.EEncoder {

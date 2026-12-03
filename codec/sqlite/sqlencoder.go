@@ -805,7 +805,11 @@ func NewWriterEncoder(w io.Writer, resource ecore.EResource, options map[string]
 	if inMemoryDatabase {
 		return newSQLEncoder(
 			func() (*sqlitex.Pool, error) {
-				return sqlitex.NewPool("file::memory:?mode=memory&cache=shared", sqlitex.PoolOptions{Flags: sqlite.OpenReadWrite | sqlite.OpenCreate | sqlite.OpenURI})
+				dbPath, err := sqlMemoryDB("encoder")
+				if err != nil {
+					return nil, err
+				}
+				return sqlitex.NewPool(dbPath, sqlitex.PoolOptions{Flags: sqlite.OpenReadWrite | sqlite.OpenCreate | sqlite.OpenURI})
 			},
 			func(connPool *sqlitex.Pool) (err error) {
 				// close pool

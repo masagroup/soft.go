@@ -659,6 +659,11 @@ const SQLITE_MAX_ALLOCATION_SIZE = 2147483391
 const sqliteHeaderSize = 100
 
 func newMemoryConnectionPool(dbName string, tmpPath string, r io.Reader) (*sqlitex.Pool, error) {
+	dbPath, err := sqlMemoryDB(dbName)
+	if err != nil {
+		return nil, err
+	}
+
 	// create a memory connection
 	var connSrc *sqlite.Conn
 
@@ -711,7 +716,6 @@ func newMemoryConnectionPool(dbName string, tmpPath string, r io.Reader) (*sqlit
 	}
 
 	// create connection pool
-	dbPath := fmt.Sprintf("file:%s?mode=memory&cache=shared", dbName)
 	connPool, err := sqlitex.NewPool(dbPath, sqlitex.PoolOptions{Flags: sqlite.OpenCreate | sqlite.OpenReadWrite | sqlite.OpenURI})
 	if err != nil {
 		return nil, err

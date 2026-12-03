@@ -629,7 +629,10 @@ func (l *Decoder) setFeatureValue(eObject ecore.EObject,
 				eList.Move(index, position)
 			}
 		} else if kind == xlfkManyAdd {
-			appendLoaded(eList, value)
+			// a forward reference, resolved after the references before it in its list: it takes
+			// its position in the list, as EMF's XMLHelperImpl.setValue inserts it (addUnique at
+			// position), instead of going to the end
+			eList.Insert(min(position, eList.Size()), value)
 		} else {
 			// as EMF's XMLHelperImpl.setManyReference: the value is moved to its position when the
 			// other side of the reference has put it in the list, and inserted there otherwise (a

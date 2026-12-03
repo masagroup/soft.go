@@ -60,7 +60,7 @@ func (eDataType *EDataTypeExt) GetDefaultValue() any {
 		case "string", "java.lang.String":
 			return ""
 		}
-		eDataType.defaultValueIsSet = true
+		// no write here: concurrent goroutines read the data types of a metamodel
 	}
 	return eDataType.defaultValue
 }

@@ -108,3 +108,39 @@ func TestEAnnotationSetEModelElementRecursiveContainment(t *testing.T) {
 	assert.Equal(t, other, annotation.GetEModelElement())
 	assert.True(t, other.GetEAnnotations().Contains(annotation))
 }
+
+// Resolving a proxy container notifies a RESOLVE only for a container reference of the object (a
+// containment with an opposite), as EMF: a containment without opposite has no feature of the
+// object to notify (audit A11).
+func TestEContainer_ResolveProxyNotification(t *testing.T) {
+	node := GetFactory().CreateEClass()
+	node.SetName("Node")
+	for _, name := range []string{"first", "second"} {
+		kids := GetFactory().CreateEReference()
+		kids.SetName(name)
+		kids.SetEType(node)
+		kids.SetUpperBound(UNBOUNDED_MULTIPLICITY)
+		kids.SetContainment(true)
+		node.GetEStructuralFeatures().Add(kids)
+	}
+	resourceSet := NewEResourceSetImpl()
+	resource := resourceSet.CreateResource(NewURI("file:///container.xml"))
+	container := NewDynamicEObjectImpl()
+	container.SetEClass(node)
+	resource.GetContents().Add(container)
+
+	for _, featureID := range []int{0, 1} {
+		proxy := NewDynamicEObjectImpl()
+		proxy.SetEClass(node)
+		proxy.ESetProxyURI(NewURI("file:///container.xml#/"))
+		o := NewDynamicEObjectImpl()
+		o.SetEClass(node)
+		o.ESetInternalResource(resource)
+		o.ESetInternalContainer(proxy, EOPPOSITE_FEATURE_BASE-featureID)
+		adapter := &recordingTestAdapter{}
+		o.EAdapters().Add(adapter)
+
+		assert.Equal(t, container, o.EContainer())
+		assert.Empty(t, adapter.notifications, "containment feature %d", featureID)
+	}
+}

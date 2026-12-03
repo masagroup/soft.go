@@ -206,7 +206,7 @@ func (o *AbstractEObject) EContainer() EObject {
 				notifications.Dispatch()
 			}
 
-			if o.ENotificationRequired() && containerFeatureID >= EOPPOSITE_FEATURE_BASE {
+			if o.ENotificationRequired() && containerFeatureID > EOPPOSITE_FEATURE_BASE {
 				o.ENotify(NewNotificationByFeatureID(o.AsEObject(), RESOLVE, containerFeatureID, eContainer, resolved, -1))
 			}
 		}

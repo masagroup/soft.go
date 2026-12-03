@@ -955,3 +955,13 @@ func newTestObject(ePackage EPackage, className string, name string) EObject {
 func addTestValue(eObject EObject, featureName string, value EObject) {
 	eObject.EGet(eObject.EClass().GetEStructuralFeatureFromName(featureName)).(EList).Add(value)
 }
+
+// recordingTestAdapter records the notifications it receives
+type recordingTestAdapter struct {
+	AbstractEAdapter
+	notifications []ENotification
+}
+
+func (a *recordingTestAdapter) NotifyChanged(notification ENotification) {
+	a.notifications = append(a.notifications, notification)
+}

@@ -19,8 +19,11 @@ type BasicEMap struct {
 	// against the key of its entry, changed meanwhile: as EMF's BasicEMap, whose hash buckets are
 	// those of the keys when the entries were added, an entry whose key changed is found by neither
 	// key.
-	mapData  map[any]EMapEntry
-	mapMutex sync.Mutex
+	mapData map[any]EMapEntry
+	// mapDuplicates is true when an entry was not indexed because another entry had its key: the
+	// removal of an indexed entry then drops the index, rebuilt with the other entry (audit B07)
+	mapDuplicates bool
+	mapMutex      sync.Mutex
 }
 
 type eMapEntryFactory interface {
@@ -187,6 +190,7 @@ func hasKey(m map[any]any, key any) bool {
 func (m *BasicEMap) initDataMap() {
 	if m.mapData == nil {
 		m.mapData = make(map[any]EMapEntry, m.Size())
+		m.mapDuplicates = false
 		for itEntry := m.Iterator(); itEntry.HasNext(); {
 			m.indexEntry(itEntry.Next().(EMapEntry))
 		}
@@ -198,6 +202,8 @@ func (m *BasicEMap) indexEntry(e EMapEntry) {
 	key := e.GetKey()
 	if indexed := m.mapData[key]; indexed == nil || indexed.GetKey() != key {
 		m.mapData[key] = e
+	} else if indexed != e {
+		m.mapDuplicates = true
 	}
 }
 
@@ -213,7 +219,12 @@ func (m *BasicEMap) doRemove(e EMapEntry) {
 	m.mapMutex.Lock()
 	// the index of a removed entry whose key changed meanwhile is never valid again
 	if key := e.GetKey(); m.mapData[key] == e {
-		delete(m.mapData, key)
+		if m.mapDuplicates {
+			// another entry may have the key: the index is rebuilt with it
+			m.mapData = nil
+		} else {
+			delete(m.mapData, key)
+		}
 	}
 	m.mapMutex.Unlock()
 }

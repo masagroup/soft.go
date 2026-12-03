@@ -91,6 +91,11 @@ type Decoder struct {
 	elements               []string
 	simpleFeatures         map[ecore.EClass]ecore.EStructuralFeature
 	isSuppressDocumentRoot bool
+	// isDecodeObject tells that DecodeObject decodes the document: its root is in no resource
+	isDecodeObject bool
+	// objectRoot is the root DecodeObject decodes: the fragment paths of the document are resolved
+	// in its tree
+	objectRoot ecore.EObject
 	// ids are the ids of the objects of the document set by SetObjectID (xmi:id): its references by id
 	// resolve with them, without an object id manager
 	ids               map[string]ecore.EObject
@@ -171,7 +176,11 @@ func (l *Decoder) DecodeResource() {
 	l.decodeTopObject()
 }
 
+// DecodeObject decodes the root of the document, in no resource, and returns it with the first
+// error. The fragment paths of the document ("//@books.0", "/0/@books.0") are resolved in the tree
+// of that root, as EncodeObject writes them for an object in no resource.
 func (l *Decoder) DecodeObject() (eObject ecore.EObject, err error) {
+	l.isDecodeObject = true
 	l.attachFn = func(o ecore.EObject) {
 		if eObject == nil {
 			eObject = o
@@ -264,8 +273,10 @@ func (l *Decoder) endElement(_ xml.EndElement) {
 
 	// end of the document
 	if len(l.elements) == 0 {
+		// attached as the roots that are not deferred: DecodeObject returns its root, not added to
+		// the resource (audit F11)
 		for _, deferred := range l.deferred {
-			l.resource.GetContents().Add(deferred)
+			l.attachFn(deferred)
 		}
 		l.handleReferences()
 		if err := checkSuperTypes(l.subClasses); err != nil {
@@ -378,6 +389,9 @@ func (l *Decoder) processElement(space string, local string) {
 		}
 		eObject := l.createTopObject(space, local)
 		if eObject != nil {
+			if l.isDecodeObject && l.objectRoot == nil {
+				l.objectRoot = eObject
+			}
 			if l.deferred != nil {
 				l.deferred = append(l.deferred, eObject)
 			} else {
@@ -1170,7 +1184,34 @@ func (l *Decoder) getEObject(id string) ecore.EObject {
 	if eObject := l.ids[id]; eObject != nil {
 		return eObject
 	}
+	// the root DecodeObject decodes is in no resource: a fragment path is resolved in its tree, as
+	// the resource would resolve it with that root as its first one (audit F11)
+	if l.objectRoot != nil && strings.HasPrefix(id, "/") {
+		if eObject := getObjectByPath(l.objectRoot, id); eObject != nil {
+			return eObject
+		}
+	}
 	return l.resource.GetEObject(id)
+}
+
+// getObjectByPath returns the object of the fragment path in the tree of root, the first root of the
+// path ("//@books.0" or "/0/@books.0"), or nil.
+func getObjectByPath(root ecore.EObject, path string) ecore.EObject {
+	segments := strings.Split(path, "/")[1:]
+	if segments[0] != "" && segments[0] != "0" {
+		return nil
+	}
+	eObject := root
+	for _, segment := range segments[1:] {
+		internal, _ := eObject.(ecore.EObjectInternal)
+		if internal == nil {
+			return nil
+		}
+		if eObject = internal.EObjectForFragmentSegment(segment); eObject == nil {
+			return nil
+		}
+	}
+	return eObject
 }
 
 // SetInterfaces sets the object whose DecoderHooks the decoder calls: a decoder embedding

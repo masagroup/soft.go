@@ -15,8 +15,6 @@ import (
 	"sync/atomic"
 )
 
-var unitializedContainer EObject = newEObjectImpl()
-
 // EStoreEObjectImpl is an EObject whose values are kept in a store set on it (SetEStore), and
 // cached when it caches (SetCache). Its values and the store lists of its many-valued features
 // are kept in the compact cache of CompactEStoreEObjectImpl, read without lock.

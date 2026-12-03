@@ -24,6 +24,15 @@ var compactTestFeatures = []int{0, 3, 7, 8, 15, 16, 31, 40, 62, 63, 64, 70}
 
 // TestCompactCache_ConcurrentCacheIfAbsent caches each feature from several goroutines at once:
 // one value wins per feature, every goroutine gets it, and it stays cached.
+// cacheIfAbsent caches the value of featureID unless one is cached, and returns the cached one.
+func (o *CompactEStoreEObjectImpl) cacheIfAbsent(featureID int, value any) any {
+	for {
+		if value, cached := o.cacheIfAbsentAt(o.epoch.Load(), featureID, value); cached {
+			return value
+		}
+	}
+}
+
 func TestCompactCache_ConcurrentCacheIfAbsent(t *testing.T) {
 	for round := range 200 {
 		o := newTestCompactEStoreEObject(nil)
@@ -123,4 +132,39 @@ func TestCompactCache_InPlace(t *testing.T) {
 		assert.Equal(t, featureID, o.cachedValue(featureID))
 	}
 	assert.Equal(t, "beyond", o.cachedValue(features))
+}
+
+// TestCompactCache_ClearKeepsNoCache clears an object with and without cached values: the object
+// keeps no cache for its new epoch, which it holds itself.
+func TestCompactCache_ClearKeepsNoCache(t *testing.T) {
+	o := newTestCompactEStoreEObject(nil)
+	o.ClearCache()
+	assert.Nil(t, o.cache.Load())
+	o.setCached(1, "a")
+	require.NotNil(t, o.cache.Load())
+	o.ClearCache()
+	assert.Nil(t, o.cache.Load())
+	assert.Equal(t, uint64(2), o.epoch.Load())
+}
+
+// TestCompactCache_StaleCacheNotRead publishes a cache at the epoch before a clear, as a reader
+// that missed an empty cache and read the store before the clear does after it: the cache is
+// published empty, its value is not added to it, and a value cached at the new epoch replaces it.
+func TestCompactCache_StaleCacheNotRead(t *testing.T) {
+	o := newTestCompactEStoreEObject(nil)
+	epoch := o.epoch.Load()
+	o.ClearCache()
+	// published in place of no cache, at the epoch before the clear: empty
+	_, cached := o.replace(nil, nil, epoch, 1, "stale", compactSet)
+	require.False(t, cached)
+	require.NotNil(t, o.cache.Load())
+	assert.Nil(t, o.getCached(1))
+	assert.False(t, o.isCached(1))
+	assert.Empty(t, o.cachedValues())
+	_, cached = o.cacheIfAbsentAt(epoch, 1, "stale")
+	assert.False(t, cached)
+	value, cached := o.cacheIfAbsentAt(o.epoch.Load(), 1, "fresh")
+	assert.True(t, cached)
+	assert.Equal(t, "fresh", value)
+	assert.Equal(t, "fresh", o.getCached(1))
 }

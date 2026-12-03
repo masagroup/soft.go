@@ -9,6 +9,8 @@
 
 package ecore
 
+import "slices"
+
 type notifierAdapterList struct {
 	BasicEList
 	notifier *AbstractENotifier
@@ -117,8 +119,17 @@ func (notifier *AbstractENotifier) ESetDeliver(value bool) {
 func (notifier *AbstractENotifier) ENotify(notification ENotification) {
 	n := notifier.AsENotifier()
 	if adapters := n.EAdapters(); adapters != nil && n.EDeliver() {
-		for it := adapters.Iterator(); it.HasNext(); {
-			it.Next().(EAdapter).NotifyChanged(notification)
+		// the adapters of the notifier when the notification is sent, as EMF: an adapter removing
+		// itself in NotifyChanged made the next one miss the notification, an adapter added received
+		// it (audit A03). ToArray is the data of the list, which a removal shifts: it is copied.
+		switch adapters.Size() {
+		case 0:
+		case 1:
+			adapters.Get(0).(EAdapter).NotifyChanged(notification)
+		default:
+			for _, adapter := range slices.Clone(adapters.ToArray()) {
+				adapter.(EAdapter).NotifyChanged(notification)
+			}
 		}
 	}
 }

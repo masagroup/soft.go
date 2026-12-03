@@ -23,20 +23,39 @@ type internalCompactEStoreEObjectImpl interface {
 
 // CompactEStoreEObjectImpl is an abstract compact reflective EObject implementation.
 // It defines no store fields; concrete structs must implement GetEStore() EStore.
-// It uses CompactEObjectImpl, a container published atomically and a dynamic compact strong cache.
+// It keeps its class, a container and a header published atomically, and a dynamic compact strong
+// cache. It does not use the packed fields of CompactEObjectImpl, which cannot be read without
+// lock: it does not embed it, and is smaller.
 type CompactEStoreEObjectImpl struct {
-	CompactEObjectImpl
+	AbstractEObject
 	class EClass
 	// cache holds the cached values. It is never changed, but replaced with a compare-and-swap:
 	// a value is read from it without lock, at each access to a feature, and a value read from
 	// the store is cached without lock. The object takes no lock: a concrete type that needs one
 	// (ELockProvider for the SQL encoder, ordered writes) provides it.
 	cache atomic.Pointer[compactCache]
+	// epoch counts the clears of the cache: a cache of an older epoch is stale, and a value read
+	// from the store at an epoch is cached only while the object is at it (cacheIfAbsentAt). One
+	// word in the object, so that a clear leaves no cache behind to hold the new epoch.
+	epoch atomic.Uint64
 	// container is the container of the object and its feature ID, nil while not known: it is
 	// then read from the store by the first reader, and published with a compare-and-swap, as
 	// readers do not take a lock. An object without store keeps it unknown until its container
 	// is set, so that a later store is asked, and not given a nil container.
 	container atomic.Pointer[compactContainer]
+	// header is the resource, the adapters, the proxy URI and the deliver flag of the object, nil
+	// for none and deliver. It is never changed, but replaced with a compare-and-swap: they are
+	// read without lock, at each notification, and packed fields, two words written one after the
+	// other as those of CompactEObjectImpl, cannot be (audit E01).
+	header atomic.Pointer[compactHeader]
+}
+
+// compactHeader is a header of a CompactEStoreEObjectImpl. It is never changed.
+type compactHeader struct {
+	resource  EResource
+	adapters  EList
+	proxyURI  *URI
+	noDeliver bool
 }
 
 // compactContainer is a container of a CompactEStoreEObjectImpl. It is never changed.
@@ -48,7 +67,6 @@ type compactContainer struct {
 var noContainer = &compactContainer{featureID: -1}
 
 func (o *CompactEStoreEObjectImpl) Initialize() {
-	o.CompactEObjectImpl.Initialize()
 	// the container is not known yet (nil)
 	o.container.Store(nil)
 }
@@ -97,7 +115,7 @@ func setFeatureValue(values []cachedFeatureValue, featureID int, value any) []ca
 
 // cachedValues returns the cached values.
 func (o *CompactEStoreEObjectImpl) cachedValues() []any {
-	featureValues := o.cache.Load().featureValues()
+	featureValues := o.visibleCache().featureValues()
 	values := make([]any, len(featureValues))
 	for i, v := range featureValues {
 		values[i] = v.value
@@ -107,14 +125,8 @@ func (o *CompactEStoreEObjectImpl) cachedValues() []any {
 
 // isCached reports whether the value of featureID is cached.
 func (o *CompactEStoreEObjectImpl) isCached(featureID int) bool {
-	_, cached := o.cache.Load().get(featureID)
+	_, cached := o.visibleCache().get(featureID)
 	return cached
-}
-
-// getCached returns the cached value of featureID, nil if none. It reads without lock.
-func (o *CompactEStoreEObjectImpl) getCached(featureID int) any {
-	value, _ := o.cache.Load().get(featureID)
-	return value
 }
 
 // cachedValue returns the cached value of featureID, nil if none.
@@ -133,34 +145,40 @@ func (o *CompactEStoreEObjectImpl) EDynamicGet(dynamicFeatureID int) any {
 	}
 
 	// 2. Cache miss
-	shouldCache := false
 	feature := o.EClass().GetEStructuralFeature(dynamicFeatureID)
-	if !feature.IsTransient() {
-		if feature.IsMany() {
+	for {
+		// the epoch the value is read at: ClearCache advances it
+		epoch := o.epoch.Load()
+		shouldCache := false
+		if !feature.IsTransient() {
+			if feature.IsMany() {
+				if IsMapType(feature) {
+					result = o.asInternal().CreateMap(feature, o.getStore())
+				} else {
+					result = o.asInternal().CreateList(feature, o.getStore())
+				}
+				shouldCache = true
+			} else if store := o.getStore(); store != nil {
+				result = store.Get(o.AsEObject(), feature, NO_INDEX)
+				shouldCache = true
+			}
+		} else if feature.IsMany() {
 			if IsMapType(feature) {
-				result = o.asInternal().CreateMap(feature, o.getStore())
+				result = o.asInternal().CreateMap(feature, nil)
 			} else {
-				result = o.asInternal().CreateList(feature, o.getStore())
+				result = o.asInternal().CreateList(feature, nil)
 			}
 			shouldCache = true
-		} else if store := o.getStore(); store != nil {
-			result = store.Get(o.AsEObject(), feature, NO_INDEX)
-			shouldCache = true
 		}
-	} else if feature.IsMany() {
-		if IsMapType(feature) {
-			result = o.asInternal().CreateMap(feature, nil)
-		} else {
-			result = o.asInternal().CreateList(feature, nil)
+		if !shouldCache || result == nil {
+			return result
 		}
-		shouldCache = true
-	}
-
-	if shouldCache && result != nil {
 		// unless set meanwhile
-		return o.cacheIfAbsent(dynamicFeatureID, result)
+		if value, cached := o.cacheIfAbsentAt(epoch, dynamicFeatureID, result); cached {
+			return value
+		}
+		// cleared meanwhile: the value read may be stale, read again
 	}
-	return result
 }
 
 // EDynamicSet writes the value to the store, then caches it. It takes no lock: two goroutines
@@ -230,6 +248,101 @@ func (o *CompactEStoreEObjectImpl) CreateList(feature EStructuralFeature, store 
 func (o *CompactEStoreEObjectImpl) CreateMap(feature EStructuralFeature, store EStore) EMap {
 	eClass := feature.GetEType().(EClass)
 	return NewEStoreMap(eClass, o.AsEObject(), feature, store)
+}
+
+// updateHeader replaces the header of the object by the one update returns from a copy of it.
+func (o *CompactEStoreEObjectImpl) updateHeader(update func(h *compactHeader)) {
+	for {
+		current := o.header.Load()
+		next := &compactHeader{}
+		if current != nil {
+			*next = *current
+		}
+		update(next)
+		if *next == (compactHeader{}) {
+			next = nil
+		}
+		if o.header.CompareAndSwap(current, next) {
+			return
+		}
+	}
+}
+
+func (o *CompactEStoreEObjectImpl) EDeliver() bool {
+	h := o.header.Load()
+	return h == nil || !h.noDeliver
+}
+
+func (o *CompactEStoreEObjectImpl) ESetDeliver(deliver bool) {
+	o.updateHeader(func(h *compactHeader) { h.noDeliver = !deliver })
+}
+
+// EAdapters returns the adapters of the object, created by the first call: a list created
+// concurrently by another call wins.
+func (o *CompactEStoreEObjectImpl) EAdapters() EList {
+	if h := o.header.Load(); h != nil && h.adapters != nil {
+		return h.adapters
+	}
+	adapters := newNotifierAdapterList(&o.AbstractENotifier)
+	var result EList
+	o.updateHeader(func(h *compactHeader) {
+		if h.adapters == nil {
+			h.adapters = adapters
+		}
+		result = h.adapters
+	})
+	return result
+}
+
+func (o *CompactEStoreEObjectImpl) EBasicHasAdapters() bool {
+	h := o.header.Load()
+	return h != nil && h.adapters != nil
+}
+
+func (o *CompactEStoreEObjectImpl) EBasicAdapters() EList {
+	if h := o.header.Load(); h != nil {
+		return h.adapters
+	}
+	return nil
+}
+
+func (o *CompactEStoreEObjectImpl) EIsProxy() bool {
+	h := o.header.Load()
+	return h != nil && h.proxyURI != nil
+}
+
+func (o *CompactEStoreEObjectImpl) EProxyURI() *URI {
+	if h := o.header.Load(); h != nil {
+		return h.proxyURI
+	}
+	return nil
+}
+
+func (o *CompactEStoreEObjectImpl) ESetProxyURI(uri *URI) {
+	o.updateHeader(func(h *compactHeader) { h.proxyURI = uri })
+}
+
+func (o *CompactEStoreEObjectImpl) EInternalResource() EResource {
+	if h := o.header.Load(); h != nil {
+		return h.resource
+	}
+	return nil
+}
+
+func (o *CompactEStoreEObjectImpl) ESetInternalResource(resource EResource) {
+	o.updateHeader(func(h *compactHeader) { h.resource = resource })
+}
+
+// EContents returns a view of the contents, created at each call, as CompactEObjectImpl.
+func (o *CompactEStoreEObjectImpl) EContents() EList {
+	eObject := o.AsEObject()
+	return newEContentsList(eObject, eObject.EClass().GetEContainmentFeatures(), true)
+}
+
+// ECrossReferences returns a view of the cross references, created at each call as EContents.
+func (o *CompactEStoreEObjectImpl) ECrossReferences() EList {
+	eObject := o.AsEObject()
+	return newEContentsList(eObject, eObject.EClass().GetECrossReferenceFeatures(), true)
 }
 
 func (o *CompactEStoreEObjectImpl) ESetInternalContainer(newContainer EObject, newContainerFeatureID int) {

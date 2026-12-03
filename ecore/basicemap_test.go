@@ -125,6 +125,9 @@ func TestBasicEMap_RemoveEntry(t *testing.T) {
 
 	mockEntry1.EXPECT().GetKey().Once().Return(2)
 	m.RemoveAt(0)
+	// ToMap reads the entries each time
+	mockEntry2.EXPECT().GetKey().Once().Return(3)
+	mockEntry2.EXPECT().GetValue().Once().Return("3")
 	assert.Equal(t, map[any]any{3: "3"}, m.ToMap())
 	mock.AssertExpectationsForObjects(t, mockEntry1, mockEntry2)
 }
@@ -142,6 +145,8 @@ func TestBasicEMap_Clear(t *testing.T) {
 	mock.AssertExpectationsForObjects(t, mockEntry1, mockEntry2)
 }
 
+// the map reads the values of its entries: it answered with a copy made at its first read, stale
+// once an entry was changed (audit B01)
 func TestBasicEMap_UpdateEntry(t *testing.T) {
 	m := NewBasicEMap()
 	m.Put(2, "2")
@@ -151,5 +156,27 @@ func TestBasicEMap_UpdateEntry(t *testing.T) {
 	assert.Equal(t, map[any]any{3: "3"}, m.ToMap())
 	e.SetKey(2)
 	e.SetValue("2")
-	assert.Equal(t, map[any]any{3: "3"}, m.ToMap())
+	assert.Equal(t, map[any]any{2: "2"}, m.ToMap())
+	assert.Equal(t, "2", m.GetValue(2))
+
+	// a value changed after the map was read
+	e.SetValue("v")
+	assert.Equal(t, "v", m.GetValue(2))
+	assert.Equal(t, map[any]any{2: "v"}, m.ToMap())
+
+	// a key changed after the map was read: as EMF, the entry is found by neither key, and it is
+	// gone with its removal
+	e.SetKey(4)
+	assert.False(t, m.ContainsKey(2))
+	assert.Nil(t, m.GetValue(2))
+	assert.Equal(t, map[any]any{4: "v"}, m.ToMap())
+	m.Remove(e)
+	assert.True(t, m.Empty())
+	assert.False(t, m.ContainsKey(2))
+	assert.False(t, m.ContainsKey(4))
+	assert.Equal(t, map[any]any{}, m.ToMap())
+
+	// entries found again once the map is rebuilt from its entries
+	m.Put(5, "5")
+	assert.Equal(t, "5", m.GetValue(5))
 }

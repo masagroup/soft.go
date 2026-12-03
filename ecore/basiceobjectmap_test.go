@@ -85,7 +85,8 @@ func TestBasicEObjectMap_Add(t *testing.T) {
 	m.Add(mockEntry)
 	mock.AssertExpectationsForObjects(t, mockClass, mockEntry, mockOwner)
 
-	mockEntry.EXPECT().GetKey().Return(2).Once()
+	// indexed by its key, then checked against it
+	mockEntry.EXPECT().GetKey().Return(2).Twice()
 	mockEntry.EXPECT().GetValue().Return("2").Once()
 	assert.Equal(t, "2", m.GetValue(2))
 	mock.AssertExpectationsForObjects(t, mockClass, mockEntry, mockOwner)
@@ -109,8 +110,8 @@ func TestBasicEObjectMap_Put(t *testing.T) {
 	m.Put(2, "2")
 	mock.AssertExpectationsForObjects(t, mockClass, mockPackage, mockFactory, mockEntry, mockOwner)
 
-	// check
-	mockEntry.EXPECT().GetKey().Once().Return(2)
+	// check: indexed by its key, then checked against it
+	mockEntry.EXPECT().GetKey().Twice().Return(2)
 	mockEntry.EXPECT().GetValue().Once().Return("2")
 	assert.Equal(t, "2", m.GetValue(2))
 	mock.AssertExpectationsForObjects(t, mockClass, mockPackage, mockFactory, mockEntry, mockOwner)

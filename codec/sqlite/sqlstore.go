@@ -2177,6 +2177,12 @@ func (s *Store) UnRegister(object ecore.EObject, withContents bool) *promise.Pro
 		}
 		return nil, nil
 	}, withWait())
+	return s.executePromise(op)
+}
+
+// executePromise executes op, an operation created withWait, and returns the promise of its
+// result: at once from an operation being executed, by the writer otherwise
+func (s *Store) executePromise(op *operation) *promise.Promise[any] {
 	if goid.Get() == s.writerGoid.Load() {
 		// from an operation being executed
 		result, err := op.fn()
@@ -2197,6 +2203,118 @@ func (s *Store) UnRegister(object ecore.EObject, withContents bool) *promise.Pro
 			resolve(result)
 		}
 	}, s.promisePool)
+}
+
+// Delete deletes the rows of object, and of its contents if withContents, once the operations
+// before it are executed: its row of the objects table, its rows in the tables of the classes of
+// its hierarchy and the rows of its lists. The objects are then forgotten as by UnRegister:
+// detached from the store with their values, and encoded again, with a new id, when written again.
+//
+// Delete refuses, and deletes nothing, an object the store does not know, an object which is a
+// root of the store or is contained (remove it from its container first), and, without
+// withContents, an object which has contents. With withContents, the contents of the object in the
+// store must be the contents walked in memory.
+//
+// The references of the other objects to the deleted ones are not looked for: the caller removes
+// them first, as EcoreUtil.delete does; a reference left points to a row which does not exist.
+func (s *Store) Delete(object ecore.EObject, withContents bool) *promise.Promise[any] {
+	// the objects are collected now, in the caller's goroutine, as by UnRegister: post order, the
+	// object last
+	objects := []ecore.EObject{object}
+	if withContents {
+		objects = slices.Collect(postOrderIterator(object))
+	}
+	op := newOperation("Delete", operationWrite, object, nil, -1, nil, func() (any, error) {
+		return nil, s.doDelete(objects, withContents)
+	}, withWait())
+	return s.executePromise(op)
+}
+
+// doDelete deletes the rows of objects, an object and its contents in post order (audit I08)
+func (s *Store) doDelete(objects []ecore.EObject, withContents bool) error {
+	object := objects[len(objects)-1]
+	ids := make([]int64, len(objects))
+	idSet := make(map[int64]struct{}, len(objects))
+	for i, o := range objects {
+		id, isID, err := s.getSQLID(o)
+		if err != nil {
+			return err
+		} else if !isID {
+			return fmt.Errorf("unable to delete an object of class '%s': it is not in the store", o.EClass().GetName())
+		}
+		ids[i] = id
+		idSet[id] = struct{}{}
+	}
+	id := ids[len(ids)-1]
+	className := object.EClass().GetName()
+
+	// a root
+	isRoot := false
+	if err := s.executeQuery(`SELECT EXISTS(SELECT 1 FROM ".contents" WHERE objectID=?)`, &sqlitex.ExecOptions{
+		Args:       []any{id},
+		ResultFunc: func(stmt *sqlite.Stmt) error { isRoot = stmt.ColumnBool(0); return nil },
+	}); err != nil {
+		return err
+	} else if isRoot {
+		return fmt.Errorf("unable to delete an object of class '%s': it is a root of the store", className)
+	}
+
+	// contained
+	isContained := false
+	if err := s.executeQuery(`SELECT containerID IS NOT NULL FROM ".objects" WHERE objectID=?`, &sqlitex.ExecOptions{
+		Args:       []any{id},
+		ResultFunc: func(stmt *sqlite.Stmt) error { isContained = stmt.ColumnBool(0); return nil },
+	}); err != nil {
+		return err
+	} else if isContained {
+		return fmt.Errorf("unable to delete an object of class '%s': it is contained", className)
+	}
+
+	// its contents in the store
+	contents := []int64{}
+	if err := s.executeQuery(
+		`WITH RECURSIVE contents(id) AS (SELECT objectID FROM ".objects" WHERE containerID=? UNION SELECT o.objectID FROM ".objects" o JOIN contents c ON o.containerID=c.id) SELECT id FROM contents`,
+		&sqlitex.ExecOptions{
+			Args:       []any{id},
+			ResultFunc: func(stmt *sqlite.Stmt) error { contents = append(contents, stmt.ColumnInt64(0)); return nil },
+		}); err != nil {
+		return err
+	}
+	if !withContents && len(contents) > 0 {
+		return fmt.Errorf("unable to delete an object of class '%s': it has contents", className)
+	}
+	if withContents {
+		isSame := len(contents) == len(ids)-1
+		for _, content := range contents {
+			if _, isContent := idSet[content]; !isContent || content == id {
+				isSame = false
+			}
+		}
+		if !isSame {
+			return fmt.Errorf("unable to delete an object of class '%s': its contents in the store are not its contents", className)
+		}
+	}
+
+	// detached first, while their ids read their values from the store
+	for _, o := range objects {
+		s.detach(o)
+	}
+	// the rows of all of them or none
+	if err := s.executeQuery(`SAVEPOINT "delete"`, &sqlitex.ExecOptions{}); err != nil {
+		return err
+	}
+	for i, o := range objects {
+		if err := s.deleteObjectRows(o, ids[i]); err != nil {
+			return errors.Join(err, s.executeQuery(`ROLLBACK TO "delete"`, &sqlitex.ExecOptions{}), s.executeQuery(`RELEASE "delete"`, &sqlitex.ExecOptions{}))
+		}
+	}
+	if err := s.executeQuery(`RELEASE "delete"`, &sqlitex.ExecOptions{}); err != nil {
+		return err
+	}
+	for _, o := range objects {
+		s.sqlIDManager.ClearObjectID(o)
+	}
+	return nil
 }
 
 func (s *Store) Add(object ecore.EObject, feature ecore.EStructuralFeature, index int, value any) {

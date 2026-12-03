@@ -135,8 +135,9 @@ func (o *EStoreEObjectImpl) SetEStoreLocked(newStore EStore) {
 			return values
 		}
 		if !cache {
-			// clear properties because we are not caching
-			return nil
+			// clear the single values because we are not caching: the lists, bound to the new store
+			// below, are kept, as their holders keep them (audit E06)
+			return o.manyValues(values)
 		}
 		return values
 	})
@@ -172,7 +173,9 @@ func (o *EStoreEObjectImpl) SetCache(cache bool) {
 	store := current.getStore()
 	old := o.reconfigure(store, cache, func(values []cachedFeatureValue) []cachedFeatureValue {
 		if store != nil {
-			return nil
+			// the single values are read again from the store; the lists, switched to the new
+			// caching below, are kept, as their holders keep them (audit E06)
+			return o.manyValues(values)
 		}
 		return values
 	})
@@ -182,6 +185,15 @@ func (o *EStoreEObjectImpl) SetCache(cache bool) {
 			sc.SetCache(cache)
 		}
 	}
+}
+
+// manyValues returns the values of the many-valued features in values: the lists and the maps of
+// the object, made once by EDynamicGet.
+func (o *EStoreEObjectImpl) manyValues(values []cachedFeatureValue) []cachedFeatureValue {
+	return slices.DeleteFunc(slices.Clone(values), func(v cachedFeatureValue) bool {
+		eFeature := o.eDynamicFeature(v.featureID)
+		return eFeature == nil || !eFeature.IsMany()
+	})
 }
 
 func (o *EStoreEObjectImpl) IsCache() bool {

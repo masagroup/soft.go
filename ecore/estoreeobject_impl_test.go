@@ -405,6 +405,9 @@ func (suite *EStoreEObjectImplNoCacheTestSuite) TestSetStore() {
 	t := suite.T()
 	mockStore := NewMockEStore(t)
 	require.Equal(t, nil, suite.o.GetEStore())
+	// the list is kept, the single values dropped
+	suite.mockClass.EXPECT().GetEStructuralFeature(0).Return(suite.mockFeatureList).Once()
+	suite.mockFeatureList.EXPECT().IsMany().Return(true).Once()
 	suite.o.SetEStore(mockStore)
 	require.Equal(t, mockStore, suite.o.GetEStore())
 
@@ -430,4 +433,49 @@ func (suite *EStoreEObjectImplNoCacheTestSuite) TestSetCache() {
 
 func TestEStoreEObjectImplNoCache(t *testing.T) {
 	suite.Run(t, &EStoreEObjectImplNoCacheTestSuite{})
+}
+
+// newTestEStoreEObject returns an EStoreEObjectImpl of hybridTestClass, caching or not.
+func newTestEStoreEObject(cache bool) *EStoreEObjectImpl {
+	o := NewEStoreEObjectImpl(cache)
+	o.SetEClass(hybridTestClass())
+	return o
+}
+
+// A list held across a change of the store or of the caching of its object stays the list of its
+// feature: the object dropped it, and the next read made a second list, which did not see the
+// changes made through the first one (audit E06).
+func TestEStoreEObjectImpl_ListKeptByReconfigure(t *testing.T) {
+	items := hybridTestClass().GetEStructuralFeature(hybridTestItems)
+
+	t.Run("attach", func(t *testing.T) {
+		o := newTestEStoreEObject(false)
+		l := o.EGet(items).(EList)
+		l.Add(1)
+		// the object is encoded in its store, then attached to it
+		store := newHybridTestStore()
+		store.values[o] = map[EStructuralFeature]any{items: []any{1}}
+		o.SetEStore(store)
+
+		require.True(t, l == o.EGet(items), "the list held")
+		l.Add(2)
+		assert.Equal(t, []any{1, 2}, o.EGet(items).(EList).ToArray())
+		assert.Equal(t, []any{1, 2}, store.ToArray(o, items))
+	})
+
+	for _, cache := range []bool{false, true} {
+		t.Run(map[bool]string{false: "SetCache(true)", true: "SetCache(false)"}[cache], func(t *testing.T) {
+			o := newTestEStoreEObject(cache)
+			store := newHybridTestStore()
+			o.SetEStore(store)
+			l := o.EGet(items).(EList)
+			l.Add(1)
+			o.SetCache(!cache)
+
+			require.True(t, l == o.EGet(items), "cache %v: the list held", !cache)
+			l.Add(2)
+			assert.Equal(t, []any{1, 2}, o.EGet(items).(EList).ToArray())
+			assert.Equal(t, []any{1, 2}, store.ToArray(o, items))
+		})
+	}
 }

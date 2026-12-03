@@ -136,8 +136,8 @@ func (list *AbstractEList) AddAll(collection Collection) bool {
 			return false
 		}
 	}
-	list.asInternal().DoAddAll(collection)
-	return true
+	// the list changed when the collection was not empty (audit B11)
+	return list.asInternal().DoAddAll(collection)
 }
 
 func (list *AbstractEList) Insert(index int, elem any) bool {
@@ -163,8 +163,8 @@ func (list *AbstractEList) InsertAll(index int, collection Collection) bool {
 			return false
 		}
 	}
-	l.DoInsertAll(index, collection)
-	return true
+	// the list changed when the collection was not empty (audit B11)
+	return l.DoInsertAll(index, collection)
 }
 
 func (list *AbstractEList) MoveObject(newIndex int, elem any) {

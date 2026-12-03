@@ -80,6 +80,14 @@ func TestBasicEListInsertAll(t *testing.T) {
 	assert.Panics(t, func() { arr.InsertAll(6, arr) })
 }
 
+func TestBasicEListAddAllEmpty(t *testing.T) {
+	// adding nothing does not change the list (audit B11)
+	arr := NewBasicEList([]any{1})
+	assert.False(t, arr.AddAll(NewEmptyImmutableEList()))
+	assert.False(t, arr.InsertAll(0, NewEmptyImmutableEList()))
+	assert.Equal(t, []any{1}, arr.ToArray())
+}
+
 func TestBasicEListInsertAllKeepsArgument(t *testing.T) {
 	// the array of the argument is read only, even with spare capacity (audit B10)
 	arr := []any{1, 2, 3, 4}

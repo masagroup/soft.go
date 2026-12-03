@@ -671,9 +671,14 @@ func (r *EResourceImpl) SaveWithOptions(options map[string]any) {
 			aborter, _ := w.(writerAborter)
 			saved := false
 			defer func() {
-				// a save that panics does not replace the content either
-				if !saved && aborter != nil {
-					_ = aborter.Abort()
+				// a save that panics does not replace the content either, and its writer is closed
+				// (audit D13)
+				if !saved {
+					if aborter != nil {
+						_ = aborter.Abort()
+					} else {
+						_ = w.Close()
+					}
 				}
 			}()
 			r.SaveWithWriter(w, options)

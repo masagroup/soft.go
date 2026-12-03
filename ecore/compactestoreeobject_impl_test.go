@@ -271,3 +271,21 @@ func TestCompactEStoreEObject_HeaderReadWhileChanged(t *testing.T) {
 	assert.True(t, o.EBasicHasAdapters())
 	assert.Same(t, o.EAdapters(), o.EBasicAdapters())
 }
+
+// as EMF, an empty adapter list, created by a mere read, is no adapter: no notification is
+// required (audit A10)
+func TestCompactEStoreEObjectImpl_EBasicHasAdapters(t *testing.T) {
+	o := newTestCompactEStoreEObject(NewMockEStore(t))
+	assert.False(t, o.EBasicHasAdapters())
+	assert.False(t, o.EAdapters().Contains(nil))
+	assert.False(t, o.EBasicHasAdapters())
+
+	adapter := NewMockEAdapter(t)
+	adapter.EXPECT().SetTarget(o).Once()
+	o.EAdapters().Add(adapter)
+	assert.True(t, o.EBasicHasAdapters())
+	adapter.EXPECT().NotifyChanged(mock.Anything).Once()
+	adapter.EXPECT().UnSetTarget(o).Once()
+	o.EAdapters().Remove(adapter)
+	assert.False(t, o.EBasicHasAdapters())
+}

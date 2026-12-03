@@ -299,9 +299,11 @@ func (o *CompactEStoreEObjectImpl) EAdapters() EList {
 	return result
 }
 
+// EBasicHasAdapters is true when the object has at least one adapter: the empty list created by a
+// mere read is no adapter (audit A10).
 func (o *CompactEStoreEObjectImpl) EBasicHasAdapters() bool {
 	h := o.header.Load()
-	return h != nil && h.adapters != nil
+	return h != nil && h.adapters != nil && !h.adapters.Empty()
 }
 
 func (o *CompactEStoreEObjectImpl) EBasicAdapters() EList {

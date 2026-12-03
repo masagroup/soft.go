@@ -35,18 +35,14 @@ func TestEContentAdapter_SetTarget_EObject(t *testing.T) {
 	mockChildren := NewImmutableEList(children)
 	mockObject := NewMockEObject(t)
 
-	// set adapter target -> this should recursively register adapter on all object children
+	// set adapter target -> this should recursively register adapter on all object children,
+	// proxies included
 	for i := range nb {
 		mockObject := mockObjects[i]
 		mockAdapters := mockLists[i]
-		if i%2 == 0 {
-			mockObject.EXPECT().EIsProxy().Return(false).Once()
-			mockObject.EXPECT().EAdapters().Return(mockAdapters).Once()
-			mockAdapters.EXPECT().Contains(adapter).Return(false).Once()
-			mockAdapters.EXPECT().Add(adapter).Return(true).Once()
-		} else {
-			mockObject.EXPECT().EIsProxy().Return(true).Once()
-		}
+		mockObject.EXPECT().EAdapters().Return(mockAdapters).Once()
+		mockAdapters.EXPECT().Contains(adapter).Return(false).Once()
+		mockAdapters.EXPECT().Add(adapter).Return(true).Once()
 	}
 	mockObject.EXPECT().EContents().Return(mockChildren).Once()
 	adapter.SetTarget(mockObject)
@@ -68,6 +64,7 @@ func TestEContentAdapter_SetTarget_EObject(t *testing.T) {
 
 func TestEContentAdapter_SetTarget_EObject_ResolveProxies(t *testing.T) {
 	adapter := NewEContentAdapter()
+	adapter.SetResolveProxies(true)
 	// create a hierarchy of objects
 	nb := rand.Intn(10) + 1
 	mockObjects := []*MockEObject{}
@@ -87,7 +84,6 @@ func TestEContentAdapter_SetTarget_EObject_ResolveProxies(t *testing.T) {
 	for i := range nb {
 		mockObject := mockObjects[i]
 		mockAdapters := mockLists[i]
-		mockObject.EXPECT().EIsProxy().Return(false).Once()
 		mockObject.EXPECT().EAdapters().Return(mockAdapters).Once()
 		mockAdapters.EXPECT().Contains(adapter).Return(false).Once()
 		mockAdapters.EXPECT().Add(adapter).Return(true).Once()
@@ -593,4 +589,55 @@ func TestEContentAdapter_Embedded_RemoveKeepsAdapterOfContainer(t *testing.T) {
 	r2.GetContents().Remove(child)
 	require.Same(t, root, child.EContainer())
 	assert.True(t, child.EAdapters().Contains(adapter), "child still in the adapted container root")
+}
+
+// newContentAdapterProxyModel returns root, in a resource of a resource set, containing a proxy to real,
+// the root of another resource of the set, which contains grand.
+func newContentAdapterProxyModel(t *testing.T) (root, real, grand EObject, kids EReference) {
+	node, kids := newContentAdapterTestClass()
+	rs := NewEResourceSetImpl()
+	ra := rs.CreateResource(NewURI("a.xml"))
+	rb := rs.CreateResource(NewURI("b.xml"))
+	newNode := func() *DynamicEObjectImpl {
+		o := NewDynamicEObjectImpl()
+		o.SetEClass(node)
+		return o
+	}
+	r := newNode()
+	g := newNode()
+	r.EGet(kids).(EList).Add(g)
+	rb.GetContents().Add(r)
+	proxy := newNode()
+	proxy.ESetProxyURI(NewURI("b.xml#/"))
+	o := newNode()
+	o.EGet(kids).(EList).Add(proxy)
+	ra.GetContents().Add(o)
+	require.True(t, o.EGetResolve(kids, false).(EList).Get(0).(EObject).EIsProxy())
+	return o, r, g, kids
+}
+
+// A non resolving content adapter is added to the contained proxies, and moved to the object they
+// resolve to, as EMF's setTarget(EObject) which adds it to each element of the basic iterator: the
+// proxies were skipped, and the resolved objects never adapted (audit A06).
+func TestEContentAdapter_NoResolve_ProxyResolvedLater(t *testing.T) {
+	root, real, grand, kids := newContentAdapterProxyModel(t)
+	adapter := NewEContentAdapter()
+	root.EAdapters().Add(adapter)
+	assert.True(t, root.EGetResolve(kids, false).(EList).Get(0).(EObject).EAdapters().Contains(adapter), "proxy adapted")
+
+	require.Same(t, real, root.EGet(kids).(EList).Get(0))
+	assert.True(t, real.EAdapters().Contains(adapter), "real adapted")
+	assert.True(t, grand.EAdapters().Contains(adapter), "grand adapted")
+}
+
+// Removing a non resolving content adapter does not resolve the contained proxies, as EMF's
+// unsetTarget(EObject) which iterates the basic iterator when resolve() is false (audit A06).
+func TestEContentAdapter_NoResolve_UnSetTargetKeepsProxies(t *testing.T) {
+	root, _, _, kids := newContentAdapterProxyModel(t)
+	adapter := NewEContentAdapter()
+	root.EAdapters().Add(adapter)
+	root.EAdapters().Remove(adapter)
+	proxy := root.EGetResolve(kids, false).(EList).Get(0).(EObject)
+	assert.True(t, proxy.EIsProxy(), "the proxy is not resolved")
+	assert.False(t, proxy.EAdapters().Contains(adapter))
 }

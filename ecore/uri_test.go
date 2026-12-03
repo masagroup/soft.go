@@ -314,3 +314,45 @@ func TestURI_EmptyAuthority(t *testing.T) {
 	assert.Equal(t, "http://h/b", NewURI("http://g/a").Resolve(NewURI("//h/b")).String())
 	assert.Equal(t, "a/b", NewURIFromComponents("", "", "", "", "", "a/b", "", "").String())
 }
+
+// Resolve against a base without path, an empty reference, a query-only reference, as EMF
+// URI.resolve; parent segments above the root are kept, as EMF (preserveRootParents) (audit D11).
+func TestURI_ResolveEdgeCases(t *testing.T) {
+	for _, test := range []struct{ base, ref, expected string }{
+		{"http://h", "a.xml", "http://h/a.xml"},
+		{"http://h", "a.xml#f", "http://h/a.xml#f"},
+		{"http://h", "?q", "http://h?q"},
+		{"http://h/d/a.xml#f", "", "http://h/d/a.xml"},
+		{"http://h/d/a.xml?q#f", "", "http://h/d/a.xml?q"},
+		{"http://h/d/a.xml", "?q=1", "http://h/d/?q=1"},
+		{"http://h/d/a.xml", "?q=1#f", "http://h/d/?q=1#f"},
+		{"http://h/d/a.xml", "../../x.xml", "http://h/../x.xml"},
+		{"http://h/d/a.xml", "#f", "http://h/d/a.xml#f"},
+		{"http://h/d/a.xml", "b.xml", "http://h/d/b.xml"},
+		{"file:///a/c.xml", "./x:y.xml", "file:///a/x:y.xml"},
+	} {
+		assert.Equal(t, test.expected, NewURI(test.base).Resolve(NewURI(test.ref)).String(), "%s resolve %s", test.base, test.ref)
+	}
+}
+
+// Relativize gives a reference that resolves back to the uri (audit D11).
+func TestURI_RelativizeEdgeCases(t *testing.T) {
+	for _, test := range []struct{ base, uri, expected string }{
+		// a first segment with a colon is not read as a scheme
+		{"file:///a/c.xml", "file:///a/x:y.xml", "./x:y.xml"},
+		{"file:///a/c.xml", "file:///a/b/x:y.xml", "b/x:y.xml"},
+		// another query of the same document keeps its last segment, as EMF deresolve
+		{"file:///a/c.xml", "file:///a/c.xml?v=2", "c.xml?v=2"},
+		{"file:///a/c.xml?v=1", "file:///a/c.xml", "c.xml"},
+		{"file:///a/c.xml?v=1", "file:///a/c.xml?v=1#f", "#f"},
+		{"file:///a/c.xml", "file:///a/c.xml#f", "#f"},
+		// the directory of the base
+		{"file:///a/c.xml", "file:///a/", "."},
+		{"file:///a/c.xml", "file:///a/d.xml#f", "d.xml#f"},
+	} {
+		base := NewURI(test.base)
+		relative := base.Relativize(NewURI(test.uri))
+		assert.Equal(t, test.expected, relative.String(), "%s relativize %s", test.base, test.uri)
+		assert.Equal(t, test.uri, base.Resolve(NewURI(relative.String())).String(), "%s resolve %s", test.base, relative)
+	}
+}

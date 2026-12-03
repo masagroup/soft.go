@@ -202,7 +202,7 @@ func (l *Decoder) decodeTopObject() {
 		t, tokenErr := l.decoder.Token()
 		if tokenErr != nil {
 			if tokenErr != io.EOF {
-				l.error(ecore.NewEDiagnosticImpl(tokenErr.Error(), l.location(), int(l.decoder.InputOffset()), 0))
+				l.error(l.newDiagnostic(tokenErr.Error()))
 			}
 			break
 		}
@@ -282,7 +282,7 @@ func (l *Decoder) endElement(_ xml.EndElement) {
 		}
 		l.handleReferences()
 		if err := checkSuperTypes(l.subClasses); err != nil {
-			l.error(ecore.NewEDiagnosticImpl(err.Error(), l.location(), int(l.decoder.InputOffset()), 0))
+			l.error(l.newDiagnostic(err.Error()))
 		}
 		l.subClasses = nil
 		l.recordSchemaLocations(eRoot)
@@ -407,7 +407,7 @@ func (l *Decoder) processElement(space string, local string) {
 
 func (l *Decoder) validateObject(eObject ecore.EObject, space, typeName string) {
 	if eObject == nil {
-		l.error(ecore.NewEDiagnosticImpl("Class {'"+space+"':'"+typeName+"'} not found", l.location(), int(l.decoder.InputOffset()), 0))
+		l.error(l.newDiagnostic("Class {'" + space + "':'" + typeName + "'} not found"))
 	}
 }
 
@@ -703,9 +703,7 @@ func (l *Decoder) setFeatureValue(eObject ecore.EObject,
 			case index != -1 && position < size:
 				eList.Move(index, position)
 			default:
-				l.error(ecore.NewEDiagnosticImpl(
-					fmt.Sprintf("Invalid position %d of a reference of feature '%s': the list has %d elements", position, eFeature.GetName(), size),
-					l.location(), int(l.decoder.InputOffset()), 0))
+				l.error(l.newDiagnostic(fmt.Sprintf("Invalid position %d of a reference of feature '%s': the list has %d elements", position, eFeature.GetName(), size)))
 			}
 		}
 	default:
@@ -735,7 +733,7 @@ func (l *Decoder) createFromString(eFeature ecore.EStructuralFeature, eFactory e
 	defer func() {
 		if r := recover(); r != nil {
 			l.error(&IllegalValueDiagnostic{
-				EDiagnosticImpl: ecore.NewEDiagnosticImpl(fmt.Sprintf("%v", r), l.location(), int(l.decoder.InputOffset()), 0),
+				EDiagnosticImpl: l.newDiagnostic(fmt.Sprintf("%v", r)),
 				Feature:         eFeature,
 				DataType:        eDataType,
 				Value:           str,
@@ -747,7 +745,7 @@ func (l *Decoder) createFromString(eFeature ecore.EStructuralFeature, eFactory e
 }
 
 func (l *Decoder) decodeError(message string) {
-	l.error(ecore.NewEDiagnosticImpl(message, l.location(), int(l.decoder.InputOffset()), 0))
+	l.error(l.newDiagnostic(message))
 }
 
 func (l *Decoder) getLoadFeatureKind(eFeature ecore.EStructuralFeature) xmlLoadFeatureKind {
@@ -777,7 +775,7 @@ func (l *Decoder) HandleAttributes(eObject ecore.EObject) {
 			if name == l.idAttributeName {
 				if idManager := l.resource.GetObjectIDManager(); idManager != nil {
 					if err := idManager.SetID(eObject, value); err != nil {
-						l.error(ecore.NewEDiagnosticImpl(err.Error(), l.location(), int(l.decoder.InputOffset()), 0))
+						l.error(l.newDiagnostic(err.Error()))
 					}
 				}
 			} else if name == href {
@@ -1074,8 +1072,7 @@ func (l *Decoder) handleReferences() {
 		if eObject != nil {
 			l.setFeatureValue(reference.object, reference.feature, eObject, reference.pos)
 		} else {
-			l.error(ecore.NewEDiagnosticImpl(
-				"Unresolved reference '"+reference.id+"'", l.location(), int(l.decoder.InputOffset()), 0))
+			l.error(l.newDiagnostic("Unresolved reference '" + reference.id + "'"))
 		}
 	}
 }
@@ -1128,7 +1125,7 @@ func (l *Decoder) getType(ePackage ecore.EPackage, name string) ecore.EClassifie
 }
 
 func (l *Decoder) handleUnknownFeature(name string) {
-	l.error(ecore.NewEDiagnosticImpl("Feature "+name+" not found", l.location(), int(l.decoder.InputOffset()), 0))
+	l.error(l.newDiagnostic("Feature " + name + " not found"))
 }
 
 func (l *Decoder) handleUnknownPackage(name, space string) {
@@ -1136,7 +1133,7 @@ func (l *Decoder) handleUnknownPackage(name, space string) {
 	if reason := l.locationErrors[space]; reason != "" {
 		message += " (schema location " + reason + ")"
 	}
-	l.error(ecore.NewEDiagnosticImpl(message, l.location(), int(l.decoder.InputOffset()), 0))
+	l.error(l.newDiagnostic(message))
 }
 
 func (l *Decoder) error(diagnostic ecore.EDiagnostic) {
@@ -1149,6 +1146,13 @@ func (l *Decoder) location() string {
 		return uri.String()
 	}
 	return ""
+}
+
+// newDiagnostic is a diagnostic of the document at the position the decoder has read to: its line
+// and its column, 1-based (audit F12).
+func (l *Decoder) newDiagnostic(message string) *ecore.EDiagnosticImpl {
+	line, column := l.decoder.InputPos()
+	return ecore.NewEDiagnosticImpl(message, l.location(), line, column)
 }
 
 func (l *Decoder) text(data string) {

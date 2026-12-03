@@ -134,6 +134,21 @@ func TestXMLDecoder_Errors(t *testing.T) {
 	}
 }
 
+// The diagnostics give the line and the column of the document where the error is read, not its
+// byte offset (audit F12).
+func TestXMLDecoder_ErrorPosition(t *testing.T) {
+	m := newLibraryModel()
+	eResource := decodeWithErrors(t, m, `<lib:Library xmlns:lib="http://lib">
+  <books name="b0"/>
+  <nope/>
+</lib:Library>`, nil)
+	require.Equal(t, 1, eResource.GetErrors().Size())
+	diagnostic := eResource.GetErrors().Get(0).(ecore.EDiagnostic)
+	assert.Equal(t, "Feature nope not found", diagnostic.GetMessage())
+	assert.Equal(t, 3, diagnostic.GetLine())
+	assert.Equal(t, 10, diagnostic.GetColumn())
+}
+
 // the references to objects of another document are proxies: href attributes of elements and
 // uris of IDREF attributes, with or without the type of the proxy
 func TestXMLDecoder_Proxies(t *testing.T) {

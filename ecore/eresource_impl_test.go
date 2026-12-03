@@ -243,16 +243,6 @@ func TestResourceDiagnosticsAreNotUnique(t *testing.T) {
 	}
 }
 
-func BenchmarkResourceErrorsAdd(b *testing.B) {
-	const diagnostics = 50_000
-	for b.Loop() {
-		errors := NewEResourceImpl().GetErrors()
-		for i := range diagnostics {
-			errors.Add(NewEDiagnosticImpl("Unresolved reference", "location", i, 0))
-		}
-	}
-}
-
 // unloadTestListener counts the objects detached from a resource.
 type unloadTestListener struct {
 	detached []EObject
@@ -488,15 +478,6 @@ func TestEResourceGetObjectByIDConcurrent(t *testing.T) {
 	group.Wait()
 }
 
-func BenchmarkEResourceGetObjectByID(b *testing.B) {
-	m := newIDModel(5000)
-	for b.Loop() {
-		for i := range 5000 {
-			m.resource.GetEObject(fmt.Sprintf("id%d", i))
-		}
-	}
-}
-
 // A tree whose classes declare no id attribute is scanned once: a document referring by name
 // misses on every lookup, and rescanning for each made resolving it quadratic. An object with an
 // id attached later is still found, and so is its new id after a rename.
@@ -528,25 +509,6 @@ func TestEResourceGetObjectByIDScansAnIDlessTreeOnce(t *testing.T) {
 	assert.Same(t, late, m.resource.GetEObject("late"))
 	late.ESet(m.id, "renamed")
 	assert.Same(t, late, m.resource.GetEObject("renamed"))
-}
-
-func BenchmarkEResourceGetObjectByIDMissOnIDlessTree(b *testing.B) {
-	f := GetFactory()
-	pkg := f.CreateEPackage()
-	pkg.SetName("names")
-	pkg.SetNsURI("urn:names")
-	named := f.CreateEClass()
-	named.SetName("Named")
-	pkg.GetEClassifiers().Add(named)
-	resource := NewEResourceImpl()
-	for range 5000 {
-		resource.GetContents().Add(pkg.GetEFactoryInstance().Create(named))
-	}
-	for b.Loop() {
-		for i := range 1000 {
-			resource.GetEObject(fmt.Sprintf("n%d", i))
-		}
-	}
 }
 
 // While loading, an object attached before its id is set is found by its id: the index, filled

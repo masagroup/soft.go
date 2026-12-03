@@ -10,7 +10,6 @@
 package ecore
 
 import (
-	"strconv"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -87,31 +86,6 @@ type benchNotifyAdapter struct {
 
 func (a *benchNotifyAdapter) NotifyChanged(notification ENotification) {
 	a.count++
-}
-
-// BenchmarkENotify sets an attribute of an object with a few adapters: a notification each
-func BenchmarkENotify(b *testing.B) {
-	eClass := GetFactory().CreateEClass()
-	name := GetFactory().CreateEAttribute()
-	name.SetName("name")
-	name.SetEType(GetPackage().GetEString())
-	eClass.GetEStructuralFeatures().Add(name)
-	values := []any{"a", "b"}
-	for _, adapters := range []int{1, 3, 10, 20} {
-		b.Run(strconv.Itoa(adapters), func(b *testing.B) {
-			o := NewDynamicEObjectImpl()
-			o.SetEClass(eClass)
-			for range adapters {
-				o.EAdapters().Add(&benchNotifyAdapter{})
-			}
-			b.ReportAllocs()
-			i := 0
-			for b.Loop() {
-				o.ESet(name, values[i&1])
-				i++
-			}
-		})
-	}
 }
 
 // the adapters notified are the adapters of the object when the notification is sent, as EMF: an

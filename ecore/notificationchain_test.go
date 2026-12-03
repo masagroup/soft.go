@@ -10,7 +10,6 @@
 package ecore
 
 import (
-	"fmt"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -34,27 +33,6 @@ func TestNotificationChainAdd(t *testing.T) {
 	mockNotif1.AssertExpectations(t)
 	mockNotif2.AssertExpectations(t)
 	mockNotif3.AssertExpectations(t)
-}
-
-// BenchmarkNotificationChainClear clears the n children of an owner with a content adapter: the
-// container of each child is unset, each with a notification added to the chain of the Clear.
-func BenchmarkNotificationChainClear(b *testing.B) {
-	m := newContainsModel()
-	for _, n := range []int{1000, 4000} {
-		b.Run(fmt.Sprintf("n=%d", n), func(b *testing.B) {
-			for range b.N {
-				b.StopTimer()
-				owner := m.newOwner()
-				owner.EAdapters().Add(NewEContentAdapter())
-				children := owner.EGet(m.children).(EList)
-				for _, item := range m.newItems(n) {
-					children.Add(item)
-				}
-				b.StartTimer()
-				children.Clear()
-			}
-		})
-	}
 }
 
 // TestNotificationChainAddMergesSameKeyOnly checks a long chain asks only the notifications of the

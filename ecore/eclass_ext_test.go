@@ -242,21 +242,6 @@ func TestEClassGetEAllStructuralFeaturesConcurrent(t *testing.T) {
 	assert.Equal(t, []any{eAttribute1, eAttribute2}, eClass.GetEAllStructuralFeatures().ToArray())
 }
 
-func BenchmarkEClassGetEStructuralFeatureFromNameParallel(b *testing.B) {
-	eClass := newEClassExt()
-	for i := range 20 {
-		eAttribute := newEAttributeExt()
-		eAttribute.SetName(fmt.Sprintf("MyAttribute%d", i))
-		eClass.GetEStructuralFeatures().Add(eAttribute)
-	}
-	eClass.GetEStructuralFeatureFromName("MyAttribute0")
-	b.RunParallel(func(pb *testing.PB) {
-		for pb.Next() {
-			eClass.GetEStructuralFeatureFromName("MyAttribute10")
-		}
-	})
-}
-
 func TestEClassAttributeID(t *testing.T) {
 	eClass := newEClassExt()
 	eAttribute := newEAttributeExt()
@@ -571,30 +556,6 @@ func TestMetamodelListsConcurrentReadsOfNewElements(t *testing.T) {
 		}
 		group.Wait()
 	}
-}
-
-func BenchmarkReadLocks_EClass(b *testing.B) {
-	m := newReadBenchModel()
-	class := m.class
-	var sink int
-	runSerialAndParallel(b, func() {
-		sink += class.GetEAllAttributes().Size()
-		sink += class.GetEAllReferences().Size()
-		sink += class.GetEAllContainments().Size()
-		sink += class.GetEAllCrossReferences().Size()
-		sink += class.GetEAllSuperTypes().Size()
-		sink += class.GetEAllOperations().Size()
-		sink += class.GetEContainmentFeatures().Size()
-		sink += class.GetECrossReferenceFeatures().Size()
-		sink += class.GetFeatureCount()
-		if class.GetEStructuralFeatureFromName("attribute3") != nil {
-			sink++
-		}
-		if class.GetOverride(m.operation) != nil {
-			sink++
-		}
-	})
-	_ = sink
 }
 
 // newCycleClass returns a class with one attribute and one operation, both named after the class

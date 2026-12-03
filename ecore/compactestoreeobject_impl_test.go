@@ -271,24 +271,3 @@ func TestCompactEStoreEObject_HeaderReadWhileChanged(t *testing.T) {
 	assert.True(t, o.EBasicHasAdapters())
 	assert.Same(t, o.EAdapters(), o.EBasicAdapters())
 }
-
-func BenchmarkReadLocks_CompactEStoreEObjectEGet(b *testing.B) {
-	m := newReadBenchModel()
-	o := newTestCompactEStoreEObject(nil)
-	o.SetEClass(m.class)
-	benchmarkObjectEGet(b, m, o)
-}
-
-// BenchmarkCompactEStoreEObject_Fill sets the six attributes of a new store object without store:
-// each value is cached, as a value read from a store is, the cache copied at each.
-func BenchmarkCompactEStoreEObject_Fill(b *testing.B) {
-	m := newReadBenchModel()
-	b.ReportAllocs()
-	for b.Loop() {
-		o := newTestCompactEStoreEObject(nil)
-		o.SetEClass(m.class)
-		for _, attribute := range m.attributes {
-			o.ESet(attribute, "value")
-		}
-	}
-}

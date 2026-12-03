@@ -826,13 +826,6 @@ func TestEStoreEObject_MapBoundToStore(t *testing.T) {
 	}
 }
 
-func BenchmarkReadLocks_EStoreEObjectEGet(b *testing.B) {
-	m := newReadBenchModel()
-	o := NewEStoreEObjectImpl(true)
-	o.SetEClass(m.class)
-	benchmarkObjectEGet(b, m, o)
-}
-
 // reading a stored default value does not make it set
 func TestEStoreEObjectImpl_ReadDoesNotSet(t *testing.T) {
 	_, eClass, count, _ := newStoreObjectsModel()

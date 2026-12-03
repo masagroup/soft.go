@@ -44,8 +44,8 @@ func sqlTmpDB(prefix string) (string, error) {
 			return "", err
 		}
 		f := filepath.Join(os.TempDir(), prefix+"."+hex.EncodeToString(randBytes)+".sqlite")
-		_, err = os.Stat(f)
-		if os.IsExist(err) {
+		// an existing file has no error: another name is drawn
+		if _, err = os.Stat(f); err == nil {
 			if try++; try < 10000 {
 				continue
 			}

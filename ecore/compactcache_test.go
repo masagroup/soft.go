@@ -86,7 +86,7 @@ func TestCompactCache_ConcurrentSetCached(t *testing.T) {
 // TestCompactCache_ClearWhileCaching clears the cache while values are cached: the cache is empty
 // after the last clear, and a value cached after it stays.
 func TestCompactCache_ClearWhileCaching(t *testing.T) {
-	o := newTestCompactEStoreEObject(nil)
+	o := newTestCompactEStoreEObject(newHybridTestStore()) // ClearCache clears the values of an object with a store
 	var group sync.WaitGroup
 	group.Go(func() {
 		for i := range 2000 {
@@ -137,7 +137,7 @@ func TestCompactCache_InPlace(t *testing.T) {
 // TestCompactCache_ClearKeepsNoCache clears an object with and without cached values: the object
 // keeps no cache for its new epoch, which it holds itself.
 func TestCompactCache_ClearKeepsNoCache(t *testing.T) {
-	o := newTestCompactEStoreEObject(nil)
+	o := newTestCompactEStoreEObject(newHybridTestStore()) // ClearCache clears the values of an object with a store
 	o.ClearCache()
 	assert.Nil(t, o.cache.Load())
 	o.setCached(1, "a")
@@ -151,7 +151,7 @@ func TestCompactCache_ClearKeepsNoCache(t *testing.T) {
 // that missed an empty cache and read the store before the clear does after it: the cache is
 // published empty, its value is not added to it, and a value cached at the new epoch replaces it.
 func TestCompactCache_StaleCacheNotRead(t *testing.T) {
-	o := newTestCompactEStoreEObject(nil)
+	o := newTestCompactEStoreEObject(newHybridTestStore()) // ClearCache clears the values of an object with a store
 	epoch := o.epoch.Load()
 	o.ClearCache()
 	// published in place of no cache, at the epoch before the clear: empty

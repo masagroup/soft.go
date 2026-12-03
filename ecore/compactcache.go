@@ -419,18 +419,66 @@ func (o *CompactEStoreEObjectImpl) unsetCached(featureID int) {
 	}
 }
 
-// ClearCache clears all cached feature values from the dynamic compact cache. It advances the
-// epoch of the object first: the cached values are stale at once, and a value read from the store
-// before the clear is not cached after it, by a reader that missed the cache before (audit E02).
-// The stale cache is then dropped, unless replaced meanwhile: the object keeps no cache, nor
-// anything else, for its epoch. A cache of the epoch of the clear is dropped too: unsetCached may
-// have published it, with the values of before the clear, before the clear advanced the epoch.
+// ClearCache clears the cached values of the object read from its store. It keeps the values of
+// the transient features, and all the values of an object without store: the cache is the only
+// place of these (audit E07). It advances the epoch of the object first: the cached values are
+// stale at once, and a value read from the store before the clear is not cached after it, by a
+// reader that missed the cache before (audit E02). The stale cache is then replaced, unless
+// replaced meanwhile, by a copy at the epoch of the clear with the transient values, nil for none:
+// the object keeps no other cache for its epoch. A cache of the epoch of the clear is replaced
+// too: unsetCached may have published it, with the values of before the clear, before the clear
+// advanced the epoch.
 func (o *CompactEStoreEObjectImpl) ClearCache() {
+	if o.getStore() == nil {
+		return
+	}
 	epoch := o.epoch.Add(1)
+	class := o.EClass()
+	isTransient := func(featureID int) bool {
+		feature := class.GetEStructuralFeature(featureID)
+		return feature != nil && feature.IsTransient()
+	}
 	for {
 		c := o.cache.Load()
-		if c == nil || c.epoch > epoch || o.cache.CompareAndSwap(c, nil) {
+		if c == nil || c.epoch > epoch {
+			return
+		}
+		// sealed: a transient value cached in place meanwhile is in the copy
+		c.seal()
+		if o.cache.CompareAndSwap(c, c.keeping(epoch, isTransient)) {
 			return
 		}
 	}
+}
+
+// keeping returns a copy of c, sealed, at epoch with the values of the feature IDs keep reports,
+// nil for none.
+func (c *compactCache) keeping(epoch uint64, keep func(featureID int) bool) *compactCache {
+	var kept uint64
+	for m := c.mask.Load(); m != 0; m &= m - 1 {
+		if id := bits.TrailingZeros64(m); keep(id) {
+			kept |= uint64(1) << id
+		}
+	}
+	var overflow map[int]any
+	for featureID, value := range c.overflow {
+		if keep(featureID) {
+			if overflow == nil {
+				overflow = map[int]any{}
+			}
+			overflow[featureID] = value
+		}
+	}
+	if kept == 0 && overflow == nil {
+		return nil
+	}
+	result := newCompactCache(len(c.values)).at(epoch)
+	for m := kept; m != 0; m &= m - 1 {
+		id := bits.TrailingZeros64(m)
+		result.values[id] = c.values[id]
+	}
+	result.overflow = overflow
+	result.mask.Store(kept)
+	result.claimed.Store(kept)
+	return result
 }

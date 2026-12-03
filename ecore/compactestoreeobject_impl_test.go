@@ -143,7 +143,7 @@ func TestCompactEStoreEObjectImpl_SetAndUnset(t *testing.T) {
 }
 
 func TestCompactEStoreEObjectImpl_Cache_FeatureIDsFrom64(t *testing.T) {
-	o := newTestCompactEStoreEObject(nil)
+	o := newTestCompactEStoreEObject(newHybridTestStore()) // ClearCache clears the values of an object with a store
 	o.setCached(3, "a")
 	o.setCached(64, "b")
 	o.setCached(70, "c")

@@ -256,6 +256,11 @@ func (o *EStoreEObjectImpl) EDynamicGet(dynamicFeatureID int) any {
 func (o *EStoreEObjectImpl) EDynamicSet(dynamicFeatureID int, value any) {
 	o.mutex.Lock()
 	defer o.mutex.Unlock()
+	o.eDynamicSetLocked(dynamicFeatureID, value)
+}
+
+// eDynamicSetLocked is EDynamicSet, mutex held.
+func (o *EStoreEObjectImpl) eDynamicSetLocked(dynamicFeatureID int, value any) {
 	eFeature := o.eDynamicFeature(dynamicFeatureID)
 	config := o.config.Load()
 	if store := config.getStore(); store != nil && !eFeature.IsTransient() {
@@ -278,6 +283,11 @@ func (o *EStoreEObjectImpl) EDynamicSet(dynamicFeatureID int, value any) {
 func (o *EStoreEObjectImpl) EDynamicUnset(dynamicFeatureID int) {
 	o.mutex.Lock()
 	defer o.mutex.Unlock()
+	o.eDynamicUnsetLocked(dynamicFeatureID)
+}
+
+// eDynamicUnsetLocked is EDynamicUnset, mutex held.
+func (o *EStoreEObjectImpl) eDynamicUnsetLocked(dynamicFeatureID int) {
 	eFeature := o.eDynamicFeature(dynamicFeatureID)
 	if store := o.config.Load().getStore(); store != nil && !eFeature.IsTransient() {
 		store.UnSet(o.AsEObject(), eFeature)

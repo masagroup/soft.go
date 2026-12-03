@@ -133,15 +133,21 @@ func (o *HybridEObjectImpl) EDynamicGet(dynamicFeatureID int) any {
 	return o.EStoreEObjectImpl.EDynamicGet(dynamicFeatureID)
 }
 
-// EDynamicSet sets a feature value, then publishes it in its typed field.
+// EDynamicSet sets a feature value, then publishes it in its typed field, under the mutex of the
+// writers: two writers publish their values in the order they write the store (audit E05).
 func (o *HybridEObjectImpl) EDynamicSet(dynamicFeatureID int, value any) {
-	o.EStoreEObjectImpl.EDynamicSet(dynamicFeatureID, value)
+	o.mutex.Lock()
+	defer o.mutex.Unlock()
+	o.eDynamicSetLocked(dynamicFeatureID, value)
 	o.layout().Replace(o, dynamicFeatureID, value)
 }
 
-// EDynamicUnset unsets a feature value, then drops its typed field.
+// EDynamicUnset unsets a feature value, then drops its typed field, under the mutex of the writers
+// as EDynamicSet.
 func (o *HybridEObjectImpl) EDynamicUnset(dynamicFeatureID int) {
-	o.EStoreEObjectImpl.EDynamicUnset(dynamicFeatureID)
+	o.mutex.Lock()
+	defer o.mutex.Unlock()
+	o.eDynamicUnsetLocked(dynamicFeatureID)
 	o.layout().ClearFeatures(o, []int{dynamicFeatureID})
 }
 

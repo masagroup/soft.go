@@ -15,6 +15,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 	"unsafe"
 
 	"github.com/stretchr/testify/assert"
@@ -772,4 +773,58 @@ func TestHybridEObjectImpl_ContainmentsAndOpposites(t *testing.T) {
 		b.EUnset(b.feature(hybridTestNodePeerOf))
 		assert.Nil(t, c.get(hybridTestNodePeer), "store %v: unset clears the other end", withStore)
 	}
+}
+
+// pausingLayoutObject is a hybridTestObject whose ELayout pauses once armed, until release is
+// closed: it holds a writer between its write of the store and the publication of its field.
+type pausingLayoutObject struct {
+	hybridTestObject
+	armed   atomic.Bool
+	paused  chan struct{}
+	release chan struct{}
+}
+
+func (o *pausingLayoutObject) ELayout() *Layout {
+	if o.armed.CompareAndSwap(true, false) {
+		close(o.paused)
+		<-o.release
+	}
+	return hybridTestLayout
+}
+
+// Two writers of a feature publish their values in the field in the order they write the store: the
+// field held the value of the first writer, the store the one of the second (audit E05).
+func TestHybridEObjectImpl_TwoWritersPublishInStoreOrder(t *testing.T) {
+	store := newHybridTestStore()
+	o := &pausingLayoutObject{paused: make(chan struct{}), release: make(chan struct{})}
+	o.SetInterfaces(o)
+	o.Initialize()
+	o.SetEClass(hybridTestClass())
+	o.SetEStore(store)
+	count := hybridTestClass().GetEStructuralFeature(hybridTestCount)
+
+	o.armed.Store(true)
+	first := make(chan struct{})
+	go func() {
+		defer close(first)
+		o.EDynamicSet(hybridTestCount, 1)
+	}()
+	<-o.paused
+	// the second writer, while the first one has written the store, not the field: it waits for
+	// the first one, or ends before it
+	second := make(chan struct{})
+	go func() {
+		defer close(second)
+		o.EDynamicSet(hybridTestCount, 2)
+	}()
+	select {
+	case <-second:
+	case <-time.After(100 * time.Millisecond):
+	}
+	close(o.release)
+	<-first
+	<-second
+
+	assert.Equal(t, store.Get(o, count, NO_INDEX), o.GetCount())
+	assert.Equal(t, store.Get(o, count, NO_INDEX), o.EGet(count))
 }

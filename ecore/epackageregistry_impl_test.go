@@ -11,6 +11,7 @@ package ecore
 
 import (
 	"sync"
+	"sync/atomic"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -187,5 +188,36 @@ func TestGetPackageRegistryConcurrentInitialization(t *testing.T) {
 	assert.NotNil(t, want)
 	for registry := range registries {
 		assert.Same(t, want, registry)
+	}
+}
+
+// Concurrent first lookups of a supplied package do not race on the registry, and all return the
+// one package the supplier made, called once (audit C06).
+func TestEPackageRegistryImpl_ConcurrentSupplier(t *testing.T) {
+	for range 200 {
+		rp := NewEPackageRegistryImpl()
+		var calls atomic.Int32
+		rp.PutSupplier("uri", func() EPackage {
+			calls.Add(1)
+			return newEPackageExt()
+		})
+		packages := make(chan EPackage, 8)
+		var group sync.WaitGroup
+		for range cap(packages) {
+			group.Go(func() {
+				pack := rp.GetPackage("uri")
+				_ = rp.GetFactory("uri")
+				packages <- pack
+			})
+		}
+		group.Go(func() { rp.PutPackage("other", newEPackageExt()) })
+		group.Wait()
+		close(packages)
+		want := <-packages
+		assert.NotNil(t, want)
+		for pack := range packages {
+			assert.Same(t, want, pack)
+		}
+		assert.Equal(t, int32(1), calls.Load())
 	}
 }

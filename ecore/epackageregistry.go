@@ -31,8 +31,9 @@ type EPackageRegistry interface {
 	// PutPackage registers pack as the package of nsURI, replacing the package or the supplier
 	// registered for nsURI.
 	PutPackage(nsURI string, pack EPackage)
-	// PutSupplier registers supplier as the package of nsURI: GetPackage calls it, each time, to
-	// return the package of nsURI. It replaces the package or the supplier registered for nsURI.
+	// PutSupplier registers supplier as the package of nsURI: the first GetPackage of nsURI calls
+	// it, once even for concurrent lookups, and the package it returns, when not nil, replaces it.
+	// It replaces the package or the supplier registered for nsURI.
 	PutSupplier(nsURI string, supplier func() EPackage)
 	// RemovePackage removes the package, or the supplier, registered for nsURI. The factory
 	// registered for nsURI (PutFactory) is kept.

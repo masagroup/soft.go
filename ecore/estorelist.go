@@ -61,8 +61,9 @@ type eStoreListState struct {
 	data  []any
 	store EStore
 	// size is the number of elements: an int32, so that the state fits in 48 bytes. It is
-	// negative in the state of an EStoreListSharedState, which the lists sharing it don't know:
-	// their store gives it.
+	// negative in the state of an EStoreListSharedState, which the lists sharing it don't know,
+	// and in the states of a list born from it while it has a store and no cache: their store
+	// gives it (sizeOf).
 	size  int32
 	cache bool
 }
@@ -76,7 +77,9 @@ func (s *eStoreListState) clone() *eStoreListState {
 // elements and seldom change: the lists initialized with it (EStoreList.InitializeShared) share it
 // until their first change, instead of holding a state of their own each (48 bytes), and don't
 // ask their store for their size when they are made. A list sharing it asks its store for its
-// size at each Size. It is never changed: a change of a list gives the list a state of its own.
+// size at each Size, and keeps doing so after its first change while it has a store and no
+// cache: the content of such a store may change by another way than the list. It is never
+// changed: a change of a list gives the list a state of its own.
 type EStoreListSharedState struct {
 	state eStoreListState
 }
@@ -89,14 +92,18 @@ func NewEStoreListSharedState(store EStore) *EStoreListSharedState {
 	return &EStoreListSharedState{state: eStoreListState{store: store, size: -1}}
 }
 
-// cloneState returns a copy of s to change: the state of the list then, with its size if s is a
-// shared state, which does not know it.
+// cloneState returns a copy of s to change: the state of the list then. A state whose store
+// gives the size, as a shared state, keeps it so: its size was frozen at the first change of the
+// list, and no change of the store by another way was seen after (audit E13).
 func (list *EStoreList) cloneState(s *eStoreListState) *eStoreListState {
-	result := s.clone()
-	if result.size < 0 {
-		result.size = int32(result.store.Size(list.owner, list.feature))
+	return s.clone()
+}
+
+// addSize adds n to the size of s, unless its store gives it.
+func (s *eStoreListState) addSize(n int) {
+	if s.size >= 0 {
+		s.size += int32(n)
 	}
-	return result
 }
 
 // sizeOf returns the number of elements of the list in state s.
@@ -233,6 +240,8 @@ func (list *EStoreList) SetEStoreLocked(newStore EStore) {
 			if !state.cache {
 				// got to backup store if data is not existing
 				state.data = slices.Clip(oldStore.ToArray(list.owner, list.feature))
+				// counted from now on, as there is no store to give it
+				state.size = int32(len(state.data))
 			}
 		} else {
 			if !state.cache {
@@ -257,6 +266,8 @@ func (list *EStoreList) SetCache(cache bool) {
 			if state.store != nil {
 				// if there is a store , create data with store values
 				data = slices.Clip(state.store.ToArray(list.owner, list.feature))
+				// counted from now on, as the cache holds the elements
+				state.size = int32(len(data))
 			} else {
 				// data is the new cache
 				data = state.data
@@ -314,7 +325,7 @@ func (list *EStoreList) PerformAdd(object any) {
 	list.mutex.Lock()
 	defer list.mutex.Unlock()
 	state := list.cloneState(list.state.Load())
-	index := int(state.size)
+	index := list.sizeOf(state)
 	// add to data
 	if state.data != nil {
 		state.data = insertData(state.data, index, object)
@@ -324,7 +335,7 @@ func (list *EStoreList) PerformAdd(object any) {
 		state.store.Add(list.owner, list.feature, index, object)
 	}
 	// update size
-	state.size++
+	state.addSize(1)
 	list.state.Store(state)
 	// events
 	listCallbacks := list.asEListCallbacks()
@@ -345,7 +356,7 @@ func (list *EStoreList) PerformInsert(index int, object any) {
 		state.store.Add(list.owner, list.feature, index, object)
 	}
 	// size
-	state.size++
+	state.addSize(1)
 	list.state.Store(state)
 	// events
 	listCallbacks := list.asEListCallbacks()
@@ -371,7 +382,7 @@ func (list *EStoreList) PerformInsertAll(index int, c Collection) bool {
 		state.store.AddAll(list.owner, list.feature, index, NewImmutableEList(slices.Clone(elements)))
 	}
 	// size
-	state.size += int32(len(elements))
+	state.addSize(len(elements))
 	list.state.Store(state)
 	// events
 	listCallbacks := list.asEListCallbacks()
@@ -403,7 +414,9 @@ func (list *EStoreList) PerformClear() []any {
 		state.store.Clear(list.owner, list.feature)
 	}
 	// size
-	state.size = 0
+	if state.size >= 0 {
+		state.size = 0
+	}
 	list.state.Store(state)
 	listCallbacks := list.asEListCallbacks()
 	listCallbacks.DidClear(result)
@@ -434,7 +447,7 @@ func (list *EStoreList) PerformRemove(index int) any {
 		}
 	}
 	// size
-	state.size--
+	state.addSize(-1)
 	list.state.Store(state)
 	listCallbacks := list.asEListCallbacks()
 	listCallbacks.DidRemove(index, result)
@@ -458,7 +471,7 @@ func (list *EStoreList) PerformRemoveRange(fromIndex int, toIndex int) []any {
 				_ = state.store.Remove(list.owner, list.feature, fromIndex, false)
 			}
 		}
-		state.size -= int32(len(result))
+		state.addSize(-len(result))
 		list.state.Store(state)
 		listCallbacks := list.asEListCallbacks()
 		for i := toIndex - 1; i >= fromIndex; i-- {
@@ -475,7 +488,7 @@ func (list *EStoreList) PerformRemoveRange(fromIndex int, toIndex int) []any {
 			result = append(result, object)
 			listCallbacks.DidRemove(fromIndex, object)
 		}
-		state.size -= int32(len(result))
+		state.addSize(-len(result))
 		list.state.Store(state)
 		listCallbacks.DidChange()
 	}

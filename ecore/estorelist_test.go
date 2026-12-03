@@ -1503,8 +1503,9 @@ func TestEStoreList_Shared_Read(t *testing.T) {
 	mock.AssertExpectationsForObjects(t, mockOwner, mockFeature, mockStore)
 }
 
-// The first change of a list sharing a state gives it a state of its own, with the size its
-// store gives: the other lists sharing the state, and the state, are unchanged.
+// The first change of a list sharing a state gives it a state of its own, whose size its store
+// still gives, as the content of the store may change by another way (audit E13): the other
+// lists sharing the state, and the state, are unchanged.
 func TestEStoreList_Shared_AddOwnState(t *testing.T) {
 	mockOwner := NewMockEObject(t)
 	mockOther := NewMockEObject(t)
@@ -1515,14 +1516,21 @@ func TestEStoreList_Shared_AddOwnState(t *testing.T) {
 	list := newSharedStoreList(t, mockOwner, mockFeature, shared)
 	other := newSharedStoreList(t, mockOther, mockFeature, shared)
 
-	mockStore.EXPECT().Size(mockOwner, mockFeature).Return(3) // Add checks the size, then its state is made
+	mockStore.EXPECT().Size(mockOwner, mockFeature).Return(3).Twice() // Add checks the size, then adds at it
 	mockStore.EXPECT().Add(mockOwner, mockFeature, 3, "d").Once()
 	mockOwner.EXPECT().EDeliver().Return(false).Once()
 	assert.True(t, list.Add("d"))
 	mock.AssertExpectationsForObjects(t, mockOwner, mockFeature, mockStore)
 
-	// its own state knows its size: no more store Size
-	assert.Equal(t, 4, list.Size())
+	// its own state asks its store its size, grown by another way meanwhile
+	mockStore.EXPECT().Size(mockOwner, mockFeature).Return(5).Once()
+	assert.Equal(t, 5, list.Size())
+	// and appends after the elements added by another way
+	mockStore.EXPECT().Size(mockOwner, mockFeature).Return(5).Twice()
+	mockStore.EXPECT().Add(mockOwner, mockFeature, 5, "e").Once()
+	mockOwner.EXPECT().EDeliver().Return(false).Once()
+	assert.True(t, list.Add("e"))
+	mock.AssertExpectationsForObjects(t, mockOwner, mockFeature, mockStore)
 	assert.NotSame(t, &shared.state, list.state.Load())
 	assert.Equal(t, int32(-1), shared.state.size)
 
@@ -1546,7 +1554,6 @@ func TestEStoreList_Shared_SetCache(t *testing.T) {
 	list.SetCache(false)
 	assert.Same(t, &shared.state, list.state.Load())
 
-	mockStore.EXPECT().Size(mockOwner, mockFeature).Return(2).Once()
 	mockStore.EXPECT().ToArray(mockOwner, mockFeature).Return([]any{"a", "b"}).Once()
 	list.SetCache(true)
 	assert.True(t, list.IsCache())
@@ -1566,7 +1573,6 @@ func TestEStoreList_Shared_SetEStoreNil(t *testing.T) {
 	shared := NewEStoreListSharedState(mockStore)
 	list := newSharedStoreList(t, mockOwner, mockFeature, shared)
 
-	mockStore.EXPECT().Size(mockOwner, mockFeature).Return(1).Once()
 	mockStore.EXPECT().ToArray(mockOwner, mockFeature).Return([]any{"a"}).Once()
 	list.SetEStore(nil)
 	require.Nil(t, list.GetEStore())
@@ -1588,14 +1594,18 @@ func TestEStoreList_Shared_RemoveClearIndexOf(t *testing.T) {
 	mockStore.EXPECT().IndexOf(mockOwner, mockFeature, "b").Return(1).Once()
 	assert.Equal(t, 1, list.IndexOf("b"))
 
-	mockStore.EXPECT().Size(mockOwner, mockFeature).Return(2) // RemoveAt checks the index, then its state is made
-	mockStore.EXPECT().Remove(mockOwner, mockFeature, 0, true).Return("a").Once()
+	size := 2
+	mockStore.EXPECT().Size(mockOwner, mockFeature).RunAndReturn(func(EObject, EStructuralFeature) int { return size })
+	mockStore.EXPECT().Remove(mockOwner, mockFeature, 0, true).RunAndReturn(func(EObject, EStructuralFeature, int, bool) any {
+		size--
+		return "a"
+	}).Once()
 	mockOwner.EXPECT().EDeliver().Return(false).Once()
 	assert.Equal(t, "a", list.RemoveAt(0))
 	assert.Equal(t, 1, list.Size())
 
 	mockStore.EXPECT().ToArray(mockOwner, mockFeature).Return([]any{"b"}).Once()
-	mockStore.EXPECT().Clear(mockOwner, mockFeature).Once()
+	mockStore.EXPECT().Clear(mockOwner, mockFeature).Run(func(EObject, EStructuralFeature) { size = 0 }).Once()
 	mockOwner.EXPECT().EDeliver().Return(false).Once()
 	list.Clear()
 	assert.Equal(t, 0, list.Size())

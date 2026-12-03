@@ -358,9 +358,12 @@ func (d *ValueField[T]) Get(o HybridRoot, r *BlockRef) T {
 }
 
 // Set sets the feature to value: nothing when the published value is value, the object has a
-// store and nothing is notified; else through the store without the reflective lookups.
+// store and nothing is notified, unless the feature is unsettable; else through the store without
+// the reflective lookups. The published value of an unset feature is its default value (Load):
+// setting an unsettable feature to it sets it (audit E08).
 func (d *ValueField[T]) Set(o HybridRoot, r *BlockRef, value T) {
-	if b := r.p.Load(); b != nil && b.has(d.bit) && *at[T](b, d.offset) == value && o.ESetsUnchanged() {
+	if b := r.p.Load(); b != nil && b.has(d.bit) && *at[T](b, d.offset) == value && o.ESetsUnchanged() &&
+		!d.level.features()[d.index].IsUnsettable() {
 		return
 	}
 	o.ESetField(d.id, value)

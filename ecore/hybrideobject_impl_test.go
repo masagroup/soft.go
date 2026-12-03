@@ -828,3 +828,70 @@ func TestHybridEObjectImpl_TwoWritersPublishInStoreOrder(t *testing.T) {
 	assert.Equal(t, store.Get(o, count, NO_INDEX), o.GetCount())
 	assert.Equal(t, store.Get(o, count, NO_INDEX), o.EGet(count))
 }
+
+// hybridUnsettableClass is a class of an unsettable count.
+var hybridUnsettableClass = sync.OnceValue(func() EClass {
+	c := GetFactory().CreateEClass()
+	c.SetName("HybridUnsettable")
+	count := GetFactory().CreateEAttribute()
+	count.SetName("count")
+	count.SetEType(GetPackage().GetEInt())
+	count.SetUnsettable(true)
+	c.GetEStructuralFeatures().Add(count)
+	return c
+})
+
+type hybridUnsettableObject struct {
+	HybridEObjectImpl
+	fields Fields[hybridUnsettableFields]
+}
+
+type hybridUnsettableFields struct {
+	FieldsHeader
+	count int
+}
+
+var (
+	hybridUnsettableLevel = NewLevel[hybridUnsettableFields](hybridUnsettableClass,
+		unsafe.Offsetof(hybridUnsettableObject{}.fields)-unsafe.Offsetof(hybridUnsettableObject{}.HybridEObjectImpl))
+	hybridUnsettableCountField = Value[int](hybridUnsettableLevel, 0, 0, unsafe.Offsetof(hybridUnsettableFields{}.count), Plain)
+	hybridUnsettableLayout     = NewLayout(nil, hybridUnsettableLevel)
+)
+
+func (o *hybridUnsettableObject) ELayout() *Layout { return hybridUnsettableLayout }
+
+func (o *hybridUnsettableObject) GetCount() int {
+	return hybridUnsettableCountField.Get(&o.HybridEObjectImpl, o.fields.Ref())
+}
+
+func (o *hybridUnsettableObject) SetCount(count int) {
+	hybridUnsettableCountField.Set(&o.HybridEObjectImpl, o.fields.Ref(), count)
+}
+
+// Setting an unsettable feature to its default value sets it, whether its default value was read
+// before or not: the typed setter took the published default of the unset feature for its value,
+// and skipped the set (audit E08).
+func TestHybridEObjectImpl_UnsettableSetToDefault(t *testing.T) {
+	count := hybridUnsettableClass().GetEStructuralFeature(0)
+	for _, read := range []bool{false, true} {
+		for _, reflective := range []bool{false, true} {
+			store := newHybridTestStore()
+			o := new(hybridUnsettableObject)
+			o.SetInterfaces(o)
+			o.Initialize()
+			o.SetEClass(hybridUnsettableClass())
+			o.SetEStore(store)
+			if read {
+				require.Equal(t, 0, o.GetCount())
+				require.False(t, o.EIsSet(count))
+			}
+			if reflective {
+				o.ESet(count, 0)
+			} else {
+				o.SetCount(0)
+			}
+			assert.True(t, o.EIsSet(count), "read before %v, reflective %v", read, reflective)
+			assert.True(t, store.IsSet(o, count), "read before %v, reflective %v", read, reflective)
+		}
+	}
+}

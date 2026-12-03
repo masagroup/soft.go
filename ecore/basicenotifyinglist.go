@@ -256,7 +256,7 @@ func (list *BasicENotifyingList) DoInsertAll(index int, l Collection) bool {
 func (list *BasicENotifyingList) DoSet(index int, newObject any) any {
 	notifyingList := list.asInternal()
 	oldObject := notifyingList.PerformSet(index, newObject)
-	if newObject != oldObject {
+	if !equalValues(newObject, oldObject) {
 		var notifications ENotificationChain
 		notifications = notifyingList.InverseRemove(oldObject, notifications)
 		notifications = notifyingList.InverseAdd(newObject, notifications)
@@ -335,7 +335,7 @@ func (list *BasicENotifyingList) RemoveAll(collection Collection) bool {
 	return list.doRemoveAll(
 		collection,
 		func(index int, other any) bool {
-			return list.asInternal().DoGet(index) == other
+			return equalValues(list.asInternal().DoGet(index), other)
 		})
 }
 

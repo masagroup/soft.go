@@ -2,6 +2,8 @@ package ecore
 
 import (
 	"iter"
+	"reflect"
+	"slices"
 	"strconv"
 
 	"github.com/ugurcsen/gods-generic/sets/linkedhashset"
@@ -48,11 +50,35 @@ func (list *AbstractEList) asInternal() internalAbstractEList {
 	return list.interfaces.(internalAbstractEList)
 }
 
+// isUncomparable tells whether value is of a type == panics on, as []byte (EByteArray) or a map.
+func isUncomparable(value any) bool {
+	t := reflect.TypeOf(value)
+	return t != nil && !t.Comparable()
+}
+
+// equalValues tells whether the values of a list a and b are equal: == when their type is
+// comparable, reflect.DeepEqual otherwise, as deepEqual does.
+func equalValues(a, b any) bool {
+	if isUncomparable(a) {
+		return reflect.DeepEqual(a, b)
+	}
+	return a == b
+}
+
 func (list *AbstractEList) getNonDuplicates(collection Collection) Collection {
 	// initialize hashset with collection
 	hashSet := linkedhashset.New[any]()
 	for it := collection.Iterator(); it.HasNext(); {
-		hashSet.Add(it.Next())
+		value := it.Next()
+		if isUncomparable(value) {
+			// values of an uncomparable type cannot be hashed: they are compared one to one
+			values := append(hashSet.Values(), value)
+			for it.HasNext() {
+				values = append(values, it.Next())
+			}
+			return list.getNonDuplicatesByValue(values)
+		}
+		hashSet.Add(value)
 	}
 	// remove all elements in list
 	collection = list.asEList()
@@ -72,6 +98,19 @@ func (list *AbstractEList) getNonDuplicates(collection Collection) Collection {
 	hashSet.Each(func(index int, value any) {
 		array[index] = value
 	})
+	return NewImmutableEList(array)
+}
+
+// getNonDuplicatesByValue returns the values that are neither in the list nor before in values,
+// compared with equalValues.
+func (list *AbstractEList) getNonDuplicatesByValue(values []any) Collection {
+	l := list.asEList()
+	array := []any{}
+	for _, value := range values {
+		if !slices.ContainsFunc(array, func(v any) bool { return equalValues(v, value) }) && !l.Contains(value) {
+			array = append(array, value)
+		}
+	}
 	return NewImmutableEList(array)
 }
 
@@ -237,6 +276,15 @@ func (list *AbstractEList) Contains(elem any) bool {
 
 func (list *AbstractEList) IndexOf(elem any) int {
 	i := 0
+	if isUncomparable(elem) {
+		for it := list.asEList().Iterator(); it.HasNext(); i++ {
+			if reflect.DeepEqual(it.Next(), elem) {
+				return i
+			}
+		}
+		return -1
+	}
+	// == panics only on two values of the same uncomparable type
 	for it := list.asEList().Iterator(); it.HasNext(); i++ {
 		if value := it.Next(); value == elem {
 			return i

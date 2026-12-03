@@ -11,6 +11,8 @@ package ecore
 
 import (
 	"iter"
+	"reflect"
+	"slices"
 	"strconv"
 )
 
@@ -147,6 +149,10 @@ func (l *immutableEList) Contains(elem any) bool {
 
 // IndexOf return the index on an element in an array, else return -1
 func (l *immutableEList) IndexOf(elem any) int {
+	if isUncomparable(elem) {
+		return slices.IndexFunc(l.data, func(value any) bool { return reflect.DeepEqual(value, elem) })
+	}
+	// == panics only on two values of the same uncomparable type
 	for i, value := range l.data {
 		if value == elem {
 			return i

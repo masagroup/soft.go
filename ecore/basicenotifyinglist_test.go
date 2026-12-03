@@ -399,3 +399,34 @@ func BenchmarkBasicNotifyingList_WriteWithoutAdapters(b *testing.B) {
 		o.ESet(single, 1001)
 	}
 }
+
+// The values of a list may be of an uncomparable type, as EByteArray ([]byte): they are compared
+// by value, the lists panicked comparing them with == (audit B04).
+func TestBasicENotifyingList_UncomparableValues(t *testing.T) {
+	unique := NewBasicEDataTypeList(nil, 0, true, false)
+	assert.NotPanics(t, func() {
+		assert.True(t, unique.Add([]byte{1}))
+		assert.True(t, unique.Add([]byte{2}))
+		assert.False(t, unique.Add([]byte{1}), "a unique list holds a value once")
+		assert.True(t, unique.AddAll(NewImmutableEList([]any{[]byte{2}, []byte{3}, []byte{3}})))
+	})
+	assert.Equal(t, []any{[]byte{1}, []byte{2}, []byte{3}}, unique.ToArray())
+
+	l := NewBasicEDataTypeList(nil, 0, false, false)
+	assert.NotPanics(t, func() {
+		l.Add([]byte{1})
+		l.Add([]byte{2})
+		l.Add(map[string]int{"a": 1})
+		l.Set(0, []byte{3})
+		assert.Equal(t, 1, l.IndexOf([]byte{2}))
+		assert.True(t, l.Contains(map[string]int{"a": 1}))
+		assert.True(t, l.Remove([]byte{2}))
+		assert.True(t, l.RemoveAll(NewImmutableEList([]any{[]byte{3}})))
+	})
+	assert.Equal(t, []any{map[string]int{"a": 1}}, l.ToArray())
+
+	immutable := NewImmutableEList([]any{[]byte{1}, []byte{2}})
+	assert.NotPanics(t, func() {
+		assert.Equal(t, 1, immutable.IndexOf([]byte{2}))
+	})
+}

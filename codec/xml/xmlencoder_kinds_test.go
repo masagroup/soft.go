@@ -115,7 +115,9 @@ func TestXMLEncoderKindAttributeReferenceToAnotherResource(t *testing.T) {
 	assert.Equal(t, 2, reloaded.EGetResolve(m.refs, false).(ecore.EList).Size())
 }
 
-// A kind="attribute" reference to an object in no resource is saved as an IDREF, not an error.
+// A kind="attribute" reference to an object in no resource is a dangling reference, an error of
+// the save as EMF's handleDanglingHREF reports it: not an href element, nor an IDREF "#/-1",
+// which could not be read back (audit F10).
 func TestXMLEncoderKindAttributeReferenceToADetachedObject(t *testing.T) {
 	m := newKindsModel()
 	root := m.pkg.GetEFactoryInstance().Create(m.root)
@@ -124,8 +126,10 @@ func TestXMLEncoderKindAttributeReferenceToADetachedObject(t *testing.T) {
 	resource := processor.GetResourceSet().CreateResource(ecore.NewURI("root.xml"))
 	resource.GetContents().Add(root)
 	encoded := processor.SaveToString(resource, map[string]any{OPTION_EXTENDED_META_DATA: NewExtendedMetaData()})
-	require.True(t, resource.GetErrors().Empty(), diagnosticError(resource.GetErrors()))
-	assert.Contains(t, encoded, ` ref="#`)
+	require.Equal(t, 1, resource.GetErrors().Size())
+	assert.Contains(t, diagnosticError(resource.GetErrors()), "is not contained in a resource")
+	assert.NotContains(t, encoded, ` ref=`)
+	assert.NotContains(t, encoded, "/-1")
 	assert.NotContains(t, encoded, "href=")
 }
 

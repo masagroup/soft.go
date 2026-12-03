@@ -353,3 +353,27 @@ func TestXMLEncoder_EncodedAttributeStyle(t *testing.T) {
 	assert.Equal(t, "x", favorites.Get(0).(ecore.EObject).EGet(m.name))
 	assert.Equal(t, "y", favorites.Get(1).(ecore.EObject).EGet(m.name))
 }
+
+// an object referenced by an IDREF and contained by no resource is reported, and not written as
+// "#/-1", which could not be read back (audit F10)
+func TestXMLEncoder_DanglingIDRef(t *testing.T) {
+	m := newLibraryModel()
+	library := m.create(m.library, "l")
+	dangling := m.create(m.book, "dangling")
+	library.ESet(m.best, dangling)
+	library.EGet(m.favorites).(ecore.EList).Add(dangling)
+	eResource := m.newResourceSet().CreateResource(ecore.NewURI("file:///library.xml"))
+	eResource.GetContents().Add(library)
+
+	var buffer bytes.Buffer
+	NewEncoder(eResource, &buffer, nil).EncodeResource()
+	require.Equal(t, 2, eResource.GetErrors().Size(), "best and favorites")
+	assert.Contains(t, diagnosticError(eResource.GetErrors()), "is not contained in a resource")
+	assert.NotContains(t, buffer.String(), "/-1")
+	assert.NotContains(t, buffer.String(), "best=")
+	assert.NotContains(t, buffer.String(), "favorites=")
+
+	// EncodeObject fails
+	buffer.Reset()
+	assert.Error(t, NewEncoder(eResource, &buffer, nil).EncodeObject(library))
+}

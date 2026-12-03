@@ -120,3 +120,20 @@ func TestBasicEObjectImpl_EBasicHasAdapters(t *testing.T) {
 	assert.False(t, o.EBasicHasAdapters())
 	assert.False(t, o.ENotificationRequired())
 }
+
+func TestBasicEObjectImpl_EContents_AfterSetEClass(t *testing.T) {
+	// the views read before a change of class show the features of the new class, as the compact
+	// objects (audit A13)
+	m := newDerivedReferencesModel()
+	o := NewDynamicEObjectImpl()
+	assert.True(t, o.EContents().Empty())
+	assert.True(t, o.ECrossReferences().Empty())
+
+	o.SetEClass(m.libraryClass)
+	item := m.eFactory.Create(m.itemClass)
+	favorite := m.eFactory.Create(m.itemClass)
+	o.EGet(m.items).(EList).Add(item)
+	o.EGet(m.favorites).(EList).Add(favorite)
+	assert.Equal(t, []any{item}, o.EContents().ToArray())
+	assert.Equal(t, []any{favorite}, o.ECrossReferences().ToArray())
+}

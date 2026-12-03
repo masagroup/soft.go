@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -4339,4 +4340,27 @@ func TestSQLStore_FailedNewStoreLeaksNothing(t *testing.T) {
 			assertGoroutines(t, before)
 		})
 	}
+}
+
+// an All executed by the writer whose caller stopped waiting does not run the body of the loop
+// after the loop ended (audit I12)
+func TestSQLStore_Writer_AllAbandoned(t *testing.T) {
+	s, _, book, eFeature := newDataListTestStore(t, map[string]any{OPTION_OPERATION_TIMEOUT: 5 * time.Millisecond})
+	defer s.Close()
+	require.Greater(t, s.Size(book, eFeature), 2)
+
+	// the object is dirty: the read is executed by the writer
+	s.Add(book, eFeature, 0, "first")
+	var ended atomic.Bool
+	var late atomic.Int32
+	for range s.All(book, eFeature) {
+		if ended.Load() {
+			late.Add(1)
+		}
+		// longer than the timeouts of the caller
+		time.Sleep(200 * time.Millisecond)
+	}
+	ended.Store(true)
+	require.ErrorIs(t, s.Flush(context.Background()), ErrStoreOperationTimeout)
+	require.Zero(t, late.Load(), "the body of the loop was executed after its end")
 }

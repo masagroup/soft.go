@@ -10,12 +10,12 @@
 package ecore
 
 // notifierAdapterList is the adapters of a notifier, a copy on write list as EMF's
-// BasicNotifierImpl.EAdapterList: the notifications are sent to the data of the list, which is
-// copied when changed after it was given.
+// BasicNotifierImpl.EAdapterList: ToArray gives the data of the list, which is copied when changed
+// in place after it was given. The notifications are sent to it.
 type notifierAdapterList struct {
 	BasicEList
 	notifier *AbstractENotifier
-	// safe is true when data was given to a notification: a change in place copies it first
+	// safe is true when data was given by ToArray: a change in place copies it first
 	safe bool
 }
 
@@ -56,14 +56,14 @@ func newNotifierAdapterList(notifier *AbstractENotifier) *notifierAdapterList {
 	return l
 }
 
-// adapters returns the adapters of the list, unchanged by the changes of the list: a change in
-// place copies the data first.
-func (l *notifierAdapterList) adapters() []any {
+// ToArray returns the adapters of the list, unchanged by the changes of the list, as EMF's
+// EAdapterList.data: a change in place copies the data first.
+func (l *notifierAdapterList) ToArray() []any {
 	l.safe = true
 	return l.data
 }
 
-// ensureSafety copies the data given to a notification before it is changed in place. An add
+// ensureSafety copies the data given by ToArray before it is changed in place. An add
 // appends after the given length and a clear replaces the data: neither changes the given data.
 func (l *notifierAdapterList) ensureSafety() {
 	if l.safe {
@@ -178,24 +178,9 @@ func (notifier *AbstractENotifier) ENotify(notification ENotification) {
 	if adapters := n.EAdapters(); adapters != nil && n.EDeliver() {
 		// the adapters of the notifier when the notification is sent, as EMF: an adapter removing
 		// itself in NotifyChanged made the next one miss the notification, an adapter added received
-		// it (audit A03)
-		if l, _ := adapters.(*notifierAdapterList); l != nil {
-			// the data of the list, copied by the list when changed: no copy per notification
-			for _, adapter := range l.adapters() {
-				adapter.(EAdapter).NotifyChanged(notification)
-			}
-			return
-		}
-		switch adapters.Size() {
-		case 0:
-		case 1:
-			adapters.Get(0).(EAdapter).NotifyChanged(notification)
-		default:
-			// copied in a buffer of the stack for a few adapters: no allocation per notification
-			var buffer [8]any
-			for _, adapter := range append(buffer[:0], adapters.ToArray()...) {
-				adapter.(EAdapter).NotifyChanged(notification)
-			}
+		// it (audit A03). ToArray of the adapters list is unchanged by the changes of the list.
+		for _, adapter := range adapters.ToArray() {
+			adapter.(EAdapter).NotifyChanged(notification)
 		}
 	}
 }

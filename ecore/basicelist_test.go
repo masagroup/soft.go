@@ -116,6 +116,15 @@ func TestBasicEListMoveObjectInvalid(t *testing.T) {
 	assert.Panics(t, func() { arr.MoveObject(1, 3) })
 }
 
+func TestBasicEListMoveObjectOutOfBounds(t *testing.T) {
+	// within the capacity but past the end: the list is unchanged (audit B09)
+	arr := NewBasicEList(make([]any, 0, 8))
+	arr.AddAll(NewImmutableEList([]any{"a", "b", "c"}))
+	assert.PanicsWithValue(t, "Index out of bounds: oldIndex=0 newIndex=5 size=3", func() { arr.MoveObject(5, "a") })
+	assert.Panics(t, func() { arr.MoveObject(-1, "a") })
+	assert.Equal(t, []any{"a", "b", "c"}, arr.ToArray())
+}
+
 func TestBasicEListMoveInvalid(t *testing.T) {
 	arr := NewBasicEList([]any{2, 4, 6, 8, 10})
 	assert.Panics(t, func() { arr.Move(1, 7) })

@@ -361,14 +361,19 @@ func TestEStoreList_MoveObject(t *testing.T) {
 	mockObject := NewMockEObjectInternal(t)
 	mockAdapter := NewMockEAdapter(t)
 	mockFeature.EXPECT().IsUnique().Return(true).Once()
-	mockStore.EXPECT().Size(mockOwner, mockFeature).Return(0).Once()
+	mockStore.EXPECT().Size(mockOwner, mockFeature).Return(2).Once()
 	list := NewEStoreList(mockOwner, mockFeature, mockStore)
 	require.NotNil(t, list)
-	assert.Equal(t, 0, list.Size())
+	assert.Equal(t, 2, list.Size())
 
 	mockStore.EXPECT().IndexOf(mockOwner, mockFeature, 1).Return(-1).Once()
 	assert.Panics(t, func() {
 		list.MoveObject(1, 1)
+	})
+	// an index out of bounds is refused before the store is changed (audit B09)
+	mockStore.EXPECT().IndexOf(mockOwner, mockFeature, 1).Return(0).Once()
+	assert.Panics(t, func() {
+		list.MoveObject(2, 1)
 	})
 	mock.AssertExpectationsForObjects(t, mockOwner, mockFeature, mockStore, mockObject)
 

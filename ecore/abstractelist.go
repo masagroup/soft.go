@@ -173,6 +173,10 @@ func (list *AbstractEList) MoveObject(newIndex int, elem any) {
 	if oldIndex == -1 {
 		panic("Object not found")
 	}
+	// checked as Move: DoMove would change the list before failing (audit B09)
+	if size := l.Size(); newIndex < 0 || newIndex >= size {
+		panic("Index out of bounds: oldIndex=" + strconv.Itoa(oldIndex) + " newIndex=" + strconv.Itoa(newIndex) + " size=" + strconv.Itoa(size))
+	}
 	l.DoMove(oldIndex, newIndex)
 }
 

@@ -187,3 +187,23 @@ func TestURI_CacheCollected(t *testing.T) {
 	assert.Equal(t, "http://collected", uri.String())
 	assert.Same(t, uri, NewURI("http://collected"))
 }
+
+// ReplacePrefix takes the scheme, the authority and the path prefix of the new prefix, as EMF's
+// URI.Hierarchical.replacePrefix: the authority of the uri was kept, so a uri map to another
+// authority gave another uri (audit D04).
+func TestURI_ReplacePrefix_Authority(t *testing.T) {
+	for _, tc := range []struct{ uri, oldPrefix, newPrefix, want string }{
+		{"http://model/a/b.xml#//x", "http://model/", "file:///C:/models/", "file:///C:/models/a/b.xml#//x"},
+		{"http://a.org/m/x.xml", "http://a.org/m/", "http://b.org/n/", "http://b.org/n/x.xml"},
+		{"lib:/x.xml?q", "lib:/", "http://user:pw@b.org:80/lib/", "http://user:pw@b.org:80/lib/x.xml?q"},
+		{"platform:/resource/p/m.xml", "platform:/resource/", "file:///C:/ws/", "file:///C:/ws/p/m.xml"},
+		{"http://a.org/m/x.xml", "http://a.org/m/", "lib:/", "lib:/x.xml"},
+	} {
+		got := NewURI(tc.uri).ReplacePrefix(NewURI(tc.oldPrefix), NewURI(tc.newPrefix))
+		if assert.NotNil(t, got, tc.uri) {
+			assert.Equal(t, tc.want, got.String(), tc.uri)
+			assert.True(t, NewURI(tc.want).Equals(got), tc.uri)
+			assert.Equal(t, NewURI(tc.newPrefix).Host(), got.Host(), tc.uri)
+		}
+	}
+}

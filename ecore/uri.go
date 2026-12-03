@@ -468,7 +468,8 @@ func (uri *URI) ReplacePrefix(oldPrefix *URI, newPrefix *URI) *URI {
 		return nil
 	}
 	if oldLen := len(oldPrefix.path); len(uri.path) >= oldLen && uri.path[0:oldLen] == oldPrefix.path {
-		return newURIFromComponents(uri.hasAuthority, newPrefix.scheme, uri.username, uri.password, uri.host, uri.port, newPrefix.path+uri.path[oldLen:], uri.query, uri.fragment)
+		// the scheme, the authority and the path prefix of newPrefix, as EMF
+		return newURIFromComponents(newPrefix.hasAuthority, newPrefix.scheme, newPrefix.username, newPrefix.password, newPrefix.host, newPrefix.port, newPrefix.path+uri.path[oldLen:], uri.query, uri.fragment)
 	}
 	return nil
 

@@ -280,6 +280,11 @@ func (it *eAllContentsIterator) HasNext() bool {
 		if next == nil {
 			it.stack[last] = eAllContentsFrame{}
 			it.stack = it.stack[:last]
+			if last == it.prunable {
+				// the contents of the last object returned are walked: a frame pushed later at
+				// this index is the one of another object, which Prune must not remove
+				it.prunable = -1
+			}
 			continue
 		}
 		state := it.table.transitions(next.EClass())

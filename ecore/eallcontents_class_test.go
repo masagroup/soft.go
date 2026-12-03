@@ -282,3 +282,46 @@ func TestEAllContentsWithClass_Prune(t *testing.T) {
 	}
 	assert.Equal(t, []string{"formation 1", "formation 3", "formation 4"}, names)
 }
+
+// Prune after a HasNext which walked past the contents of the last object returned is a no-op: it
+// removed the frame of the object walked through after it, with the prepared next object, as EMF's
+// AbstractTreeIterator.prune which prunes only the iterator still on top of the stack (audit B03).
+func TestEAllContentsWithClass_PruneAfterHasNext(t *testing.T) {
+	f := GetFactory()
+	newContainment := func(eClass EClass, name string, eType EClass) EReference {
+		eReference := f.CreateEReference()
+		eReference.SetName(name)
+		eReference.SetEType(eType)
+		eReference.SetContainment(true)
+		eReference.SetUpperBound(UNBOUNDED_MULTIPLICITY)
+		eClass.GetEStructuralFeatures().Add(eReference)
+		return eReference
+	}
+	folder := f.CreateEClass()
+	folder.SetName("Folder")
+	item := f.CreateEClass()
+	item.SetName("Item")
+	folderItems := newContainment(folder, "items", item)
+	folders := newContainment(folder, "folders", folder)
+	newContainment(item, "parts", item)
+	newObject := func(eClass EClass) EObject {
+		o := NewDynamicEObjectImpl()
+		o.SetEClass(eClass)
+		return o
+	}
+	r, s, x, y := newObject(folder), newObject(folder), newObject(item), newObject(item)
+	r.EGet(folderItems).(EList).Add(x)
+	r.EGet(folders).(EList).Add(s)
+	s.EGet(folderItems).(EList).Add(y)
+
+	got := []EObject{}
+	for it := EAllContentsWithClass(r, item).(*eAllContentsIterator); it.HasNext(); {
+		o := it.Next().(EObject)
+		got = append(got, o)
+		_ = it.HasNext() // peek
+		if o == x {
+			it.Prune() // x has no contents
+		}
+	}
+	assert.True(t, slices.Equal([]EObject{x, y}, got), "got %d objects, want x and y", len(got))
+}

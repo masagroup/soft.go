@@ -64,6 +64,13 @@ func (eFactory *EFactoryExt) Create(eClass EClass) EObject {
 	}
 }
 
+// trimJavaWhitespace is a literal without the characters up to U+0020 at its
+// start and its end, as Java String.trim: EMF Double.valueOf and Float.valueOf
+// ignore them around a float, Integer.valueOf does not around an integer.
+func trimJavaWhitespace(literalValue string) string {
+	return strings.TrimFunc(literalValue, func(r rune) bool { return r <= ' ' })
+}
+
 // CreateFromString default implementation
 func (eFactory *EFactoryExt) CreateFromString(eDataType EDataType, literalValue string) any {
 	if eFactory.GetEPackage() != eDataType.GetEPackage() {
@@ -87,11 +94,11 @@ func (eFactory *EFactoryExt) CreateFromString(eDataType EDataType, literalValue 
 	}
 	switch getInstanceTypeName(eDataType) {
 	case "float64", "java.lang.Double", "double":
-		value, err := strconv.ParseFloat(literalValue, 64)
+		value, err := strconv.ParseFloat(trimJavaWhitespace(literalValue), 64)
 		check(err)
 		return value
 	case "float32", "java.lang.Float", "float":
-		value, err := strconv.ParseFloat(literalValue, 32)
+		value, err := strconv.ParseFloat(trimJavaWhitespace(literalValue), 32)
 		check(err)
 		return float32(value)
 	case "int", "java.lang.Integer":

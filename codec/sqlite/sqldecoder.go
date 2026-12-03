@@ -1237,6 +1237,11 @@ func (d *Decoder) decodeColumnFeatures(table *sqlTable, columnFeatures []*sqlFea
 
 				// for each column
 				for i, columnData := range columnFeatures {
+					// the encoder writes NULL for a feature that is not set : it keeps its default
+					// value, where decodeFeatureValue would give the zero of its type
+					if stmt.ColumnType(i+1) == sqlite.TypeNull {
+						continue
+					}
 					value := decodeAny(stmt, i+1)
 					columnValue, err := d.decodeFeatureValue(columnData, value)
 					if err != nil {

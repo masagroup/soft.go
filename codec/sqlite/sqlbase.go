@@ -3,6 +3,7 @@ package sqlite
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"slices"
 	"strings"
@@ -187,6 +188,7 @@ func (s *sqlBase) boundConn() *boundConn {
 // goroutine is being executed on the same connection (from its ResultFunc)
 // must not reuse the cached statement, which may be the one being stepped
 func (s *sqlBase) executeSqlite(fn, transientFn executeQueryFn, cmd string, opts *sqlitex.ExecOptions) error {
+	opts = recoveringOptions(opts)
 
 	// bound connection : execute directly
 	if bound := s.boundConn(); bound != nil {
@@ -275,6 +277,26 @@ func (s *sqlBase) executeSqlite(fn, transientFn executeQueryFn, cmd string, opts
 	// wait for query to be finished
 	_, err := q.promise.Await(context.Background())
 	return err
+}
+
+// recoveringOptions returns options whose ResultFunc returns a panic as an error : sqlitex resets
+// the statement only when ResultFunc returns, and a statement left active makes Pool.Put panic,
+// so the connection is never returned and Pool.Close waits for it forever
+func recoveringOptions(opts *sqlitex.ExecOptions) *sqlitex.ExecOptions {
+	if opts == nil || opts.ResultFunc == nil {
+		return opts
+	}
+	resultFunc := opts.ResultFunc
+	recovering := *opts
+	recovering.ResultFunc = func(stmt *sqlite.Stmt) (err error) {
+		defer func() {
+			if r := recover(); r != nil {
+				err = fmt.Errorf("panic while reading a result: %v", r)
+			}
+		}()
+		return resultFunc(stmt)
+	}
+	return &recovering
 }
 
 // runQuery waits for the previous queries of a scheduled query, then executes it on a pool connection

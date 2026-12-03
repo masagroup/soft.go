@@ -4296,3 +4296,17 @@ func TestSQLStore_Writer_UnSetMoveNoWait(t *testing.T) {
 	require.NoError(t, s.Flush(context.Background()))
 	require.Empty(t, s.ToArray(book, eFeature))
 }
+
+func TestSQLStore_Contains_NotAList(t *testing.T) {
+	core, logs := observer.New(zap.ErrorLevel)
+	s, _, eClass, eFeature := newWriterTestStore(t, map[string]any{OPTION_LOGGER: zap.New(core)})
+	defer s.Close()
+	lendable := newLendable(t, eClass, 6)
+
+	// a list lookup on a single valued feature is an error, not a panic
+	require.False(t, s.Contains(lendable, eFeature, 4))
+	require.Equal(t, -1, s.IndexOf(lendable, eFeature, 4))
+	require.Equal(t, -1, s.LastIndexOf(lendable, eFeature, 4))
+	require.Zero(t, logs.FilterMessage("panic").Len())
+	require.Equal(t, 3, logs.FilterMessage("error").FilterField(zap.Error(errors.New("feature copies is not a list"))).Len())
+}

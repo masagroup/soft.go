@@ -1911,8 +1911,12 @@ func (s *Store) doContains(object ecore.EObject, feature ecore.EStructuralFeatur
 		return false, err
 	}
 
+	featureTable, err := s.getManyFeatureTable(featureSchema)
+	if err != nil {
+		return false, err
+	}
+
 	var rowid int64
-	featureTable := featureSchema.table
 	if err := s.executeQuery(
 		s.getManyQueries(featureTable).getContainsQuery(),
 		&sqlitex.ExecOptions{
@@ -1941,7 +1945,10 @@ func (s *Store) doIndexOf(object ecore.EObject, feature ecore.EStructuralFeature
 	if err != nil {
 		return -1, err
 	}
-	featureTable := featureSchema.table
+	featureTable, err := s.getManyFeatureTable(featureSchema)
+	if err != nil {
+		return -1, err
+	}
 
 	// compute parameters
 	encoded, isEncoded, err := s.encodeLookupValue(featureSchema, value)

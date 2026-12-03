@@ -60,32 +60,6 @@ func TestXMIEncoderLibraryComplex(t *testing.T) {
 	assert.Equal(t, strings.ReplaceAll(string(bytes), "\r\n", "\n"), strings.ReplaceAll(result, "\r\n", "\n"))
 }
 
-func BenchmarkXMIEncoderLibrarySimple(b *testing.B) {
-	b.ReportAllocs()
-	for b.Loop() {
-		resource := ecore.NewEResourceImpl()
-		resource.SetURI(ecore.NewURI("testdata/library.simple.ecore"))
-		resource.Load()
-
-		var strbuff strings.Builder
-		resource.SaveWithWriter(&strbuff, nil)
-		resource = nil
-	}
-}
-
-func BenchmarkXMIEncoderLibraryNoRoot(b *testing.B) {
-	b.ReportAllocs()
-	for b.Loop() {
-		resource := ecore.NewEResourceImpl()
-		resource.SetURI(ecore.NewURI("testdata/library.noroot.ecore"))
-		resource.Load()
-
-		var strbuff strings.Builder
-		resource.SaveWithWriter(&strbuff, nil)
-		resource = nil
-	}
-}
-
 func TestXMIEncoderLibraryEncodedAttributeStyle(t *testing.T) {
 	// load/save with the cross resource references as attributes, as EMF saves .ecore files
 	xmiProcessor := NewProcessor()

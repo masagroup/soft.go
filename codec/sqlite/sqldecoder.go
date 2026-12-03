@@ -12,7 +12,6 @@ import (
 
 	"github.com/chebyrash/promise"
 	"github.com/masagroup/soft.go/ecore"
-	"github.com/panjf2000/ants/v2"
 	"go.uber.org/zap"
 	"zombiezen.com/go/sqlite"
 	"zombiezen.com/go/sqlite/sqlitex"
@@ -659,6 +658,11 @@ const SQLITE_MAX_ALLOCATION_SIZE = 2147483391
 const sqliteHeaderSize = 100
 
 func newMemoryConnectionPool(dbName string, tmpPath string, r io.Reader) (*sqlitex.Pool, error) {
+	dbPath, err := sqlMemoryDB(dbName)
+	if err != nil {
+		return nil, err
+	}
+
 	// create a memory connection
 	var connSrc *sqlite.Conn
 
@@ -711,11 +715,18 @@ func newMemoryConnectionPool(dbName string, tmpPath string, r io.Reader) (*sqlit
 	}
 
 	// create connection pool
-	dbPath := fmt.Sprintf("file:%s?mode=memory&cache=shared", dbName)
 	connPool, err := sqlitex.NewPool(dbPath, sqlitex.PoolOptions{Flags: sqlite.OpenCreate | sqlite.OpenReadWrite | sqlite.OpenURI})
 	if err != nil {
 		return nil, err
 	}
+
+	// the pool is closed on the errors after it is created
+	succeeded := false
+	defer func() {
+		if !succeeded {
+			_ = connPool.Close()
+		}
+	}()
 
 	// create connection pool
 	connDst, err := connPool.Take(context.Background())
@@ -741,6 +752,7 @@ func newMemoryConnectionPool(dbName string, tmpPath string, r io.Reader) (*sqlit
 
 	}
 
+	succeeded = true
 	return connPool, nil
 }
 
@@ -782,11 +794,17 @@ func NewReaderDecoder(r io.Reader, resource ecore.EResource, options map[string]
 				}
 				remove = true
 			}
+			var connPool *sqlitex.Pool
 			if inMemoryDatabase {
-				return newMemoryConnectionPool(dbName, dbPath, r)
+				connPool, err = newMemoryConnectionPool(dbName, dbPath, r)
 			} else {
-				return newFileConnectionPool(dbPath, r)
+				connPool, err = newFileConnectionPool(dbPath, r)
 			}
+			// the close function, which removes the temp database, is not called on an error
+			if err != nil && remove {
+				_ = os.Remove(dbPath)
+			}
+			return connPool, err
 		},
 		func(connPool *sqlitex.Pool) error {
 			// close connection pool
@@ -857,10 +875,6 @@ func newSQLDecoder(connectionPoolProvider func() (*sqlitex.Pool, error), connect
 		packageRegistry = resourceSet.GetPackageRegistry()
 	}
 
-	// ants pool
-	antsPool, _ := ants.NewPool(-1, ants.WithLogger(&zapLogger{logger.Named("ants")}))
-	promisePool := newAntsPromisePool(antsPool)
-
 	// decoder
 	d := &Decoder{
 		sqlDecoder: sqlDecoder{
@@ -869,8 +883,6 @@ func newSQLDecoder(connectionPoolProvider func() (*sqlitex.Pool, error), connect
 				uri:              resource.GetURI(),
 				objectIDManager:  resource.GetObjectIDManager(),
 				sqliteQueries:    map[string][]*query{},
-				antsPool:         antsPool,
-				promisePool:      promisePool,
 				connPoolProvider: connectionPoolProvider,
 				connPoolClose:    connectionPoolClose,
 			},
@@ -889,6 +901,8 @@ func newSQLDecoder(connectionPoolProvider func() (*sqlitex.Pool, error), connect
 }
 
 func (d *Decoder) DecodeResource() {
+	d.startPools()
+	defer d.releasePools()
 	var err error
 	if d.connPool, err = d.connPoolProvider(); err != nil {
 		d.addError(err)
@@ -898,8 +912,6 @@ func (d *Decoder) DecodeResource() {
 		if err := d.connPoolClose(d.connPool); err != nil {
 			d.addError(err)
 		}
-
-		d.antsPool.Release()
 	}()
 
 	if err := d.decodeVersion(); err != nil {

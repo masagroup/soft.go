@@ -15,7 +15,6 @@ import (
 	"time"
 
 	"github.com/masagroup/soft.go/ecore"
-	"github.com/panjf2000/ants/v2"
 	"github.com/ugurcsen/gods-generic/maps/linkedhashmap"
 	"go.uber.org/zap"
 	"zombiezen.com/go/sqlite"
@@ -805,7 +804,11 @@ func NewWriterEncoder(w io.Writer, resource ecore.EResource, options map[string]
 	if inMemoryDatabase {
 		return newSQLEncoder(
 			func() (*sqlitex.Pool, error) {
-				return sqlitex.NewPool("file::memory:?mode=memory&cache=shared", sqlitex.PoolOptions{Flags: sqlite.OpenReadWrite | sqlite.OpenCreate | sqlite.OpenURI})
+				dbPath, err := sqlMemoryDB("encoder")
+				if err != nil {
+					return nil, err
+				}
+				return sqlitex.NewPool(dbPath, sqlitex.PoolOptions{Flags: sqlite.OpenReadWrite | sqlite.OpenCreate | sqlite.OpenURI})
 			},
 			func(connPool *sqlitex.Pool) (err error) {
 				// close pool
@@ -858,9 +861,16 @@ func NewWriterEncoder(w io.Writer, resource ecore.EResource, options map[string]
 				options,
 			)
 		}
+		// the temp database is removed on every path: it stayed when the pool could not be
+		// created, or the writer failed (audit H08)
+		removeDB := func() {
+			for _, suffix := range []string{"", "-wal", "-shm"} {
+				_ = os.Remove(dbPath + suffix)
+			}
+		}
 		return newSQLEncoder(
 			func() (*sqlitex.Pool, error) {
-				return sqlitex.NewPool(
+				connPool, err := sqlitex.NewPool(
 					dbPath,
 					sqlitex.PoolOptions{
 						Flags: sqlite.OpenReadWrite | sqlite.OpenCreate | sqlite.OpenWAL,
@@ -869,8 +879,14 @@ func NewWriterEncoder(w io.Writer, resource ecore.EResource, options map[string]
 							return sqlitex.ExecuteTransient(conn, "PRAGMA synchronous=normal", nil)
 						}},
 				)
+				if err != nil {
+					removeDB()
+				}
+				return connPool, err
 			},
 			func(connPool *sqlitex.Pool) error {
+				defer removeDB()
+
 				// close db
 				if err := connPool.Close(); err != nil {
 					return err
@@ -891,16 +907,7 @@ func NewWriterEncoder(w io.Writer, resource ecore.EResource, options map[string]
 				}
 
 				// close db file
-				if err := dbFile.Close(); err != nil {
-					return err
-				}
-
-				// remove it from fs
-				if err := os.Remove(dbPath); err != nil {
-					return err
-				}
-
-				return nil
+				return dbFile.Close()
 			},
 			resource,
 			options,
@@ -951,10 +958,6 @@ func newSQLEncoder(connectionPoolProvider func() (*sqlitex.Pool, error), connect
 		}
 	}
 
-	// ants pool
-	antsPool, _ := ants.NewPool(-1, ants.WithLogger(&zapLogger{logger.Named("ants")}))
-	promisePool := newAntsPromisePool(antsPool)
-
 	// encoder structure
 	e := &Encoder{
 		sqlEncoder: sqlEncoder{
@@ -969,8 +972,6 @@ func newSQLEncoder(connectionPoolProvider func() (*sqlitex.Pool, error), connect
 				isQualifiedTables: true,
 				schema:            newSqlSchema(append(schemaOptions, withQualifiedTables(true))...),
 				sqliteQueries:     map[string][]*query{},
-				antsPool:          antsPool,
-				promisePool:       promisePool,
 				connPoolProvider:  connectionPoolProvider,
 				connPoolClose:     connectionPoolClose,
 			},
@@ -988,6 +989,8 @@ func newSQLEncoder(connectionPoolProvider func() (*sqlitex.Pool, error), connect
 }
 
 func (e *Encoder) EncodeResource() {
+	e.startPools()
+	defer e.releasePools()
 	var err error
 	if e.connPool, err = e.connPoolProvider(); err != nil {
 		e.addError(err)
@@ -997,8 +1000,6 @@ func (e *Encoder) EncodeResource() {
 		if err := e.connPoolClose(e.connPool); err != nil {
 			e.addError(err)
 		}
-
-		e.antsPool.Release()
 	}()
 
 	if err := e.encodeVersion(); err != nil {

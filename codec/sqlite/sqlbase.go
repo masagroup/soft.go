@@ -148,6 +148,22 @@ func (s *sqlBase) relativizeURI(uri *ecore.URI) *ecore.URI {
 	return uri
 }
 
+// startPools creates the goroutine pools of a run of a codec. ants starts goroutines in NewPool,
+// which stop only in Release: an encoder or a decoder created and not run, or whose database could
+// not be opened, leaked them (audit H08)
+func (s *sqlBase) startPools() {
+	s.antsPool, _ = ants.NewPool(-1, ants.WithLogger(&zapLogger{s.logger.Named("ants")}))
+	s.promisePool = newAntsPromisePool(s.antsPool)
+}
+
+// releasePools releases the goroutine pools of a run of a codec
+func (s *sqlBase) releasePools() {
+	if s.antsPool != nil {
+		s.antsPool.Release()
+		s.antsPool, s.promisePool = nil, nil
+	}
+}
+
 func (s *sqlBase) setLogger(logger *zap.Logger) {
 	s.logger = logger
 	s.sqliteLogger = logger.Named("sqlite")

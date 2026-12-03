@@ -2800,15 +2800,6 @@ func (s *Store) doSetContainer(object ecore.EObject, container ecore.EObject, fe
 
 func (s *Store) All(object ecore.EObject, feature ecore.EStructuralFeature) iter.Seq[any] {
 	return func(yield func(any) bool) {
-		// the writer may still iterate when its caller stopped waiting for it: the loop of the
-		// caller has ended, its body is not called any more (audit I12)
-		var yieldMutex sync.Mutex
-		ended := false
-		defer func() {
-			yieldMutex.Lock()
-			ended = true
-			yieldMutex.Unlock()
-		}()
 		_, _ = s.execute(
 			newOperation("All", operationRead, object, feature, -1, nil, func() (any, error) {
 				interrupted := errors.New("interrupted")
@@ -2836,9 +2827,7 @@ func (s *Store) All(object ecore.EObject, feature ecore.EStructuralFeature) iter
 							if err != nil {
 								return err
 							}
-							yieldMutex.Lock()
-							defer yieldMutex.Unlock()
-							if ended || !yield(decoded) {
+							if !yield(decoded) {
 								return interrupted
 							}
 							return nil

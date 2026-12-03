@@ -77,6 +77,7 @@ func TestEAnnotationEModelElementSet(t *testing.T) {
 	// set with the mock value
 	mockValue := NewMockEModelElement(t)
 	mockResource := NewMockEResource(t)
+	mockValue.EXPECT().EContainer().Return(nil).Once()
 	mockValue.EXPECT().EInverseAdd(o, EMODEL_ELEMENT__EANNOTATIONS, GetPackage().GetEModelElement(), nil).Return(nil).Once()
 	mockValue.EXPECT().EResource().Return(mockResource).Once()
 	mockResource.EXPECT().Attached(o).Once()
@@ -95,6 +96,7 @@ func TestEAnnotationEModelElementSet(t *testing.T) {
 	mockValue.EXPECT().EClass().Return(GetPackage().GetEModelElement()).Once()
 	mockValue.EXPECT().EInverseRemove(o, EMODEL_ELEMENT__EANNOTATIONS, nil, nil).Return(nil).Once()
 	mockValue.EXPECT().EResource().Return(mockResource).Once()
+	mockValue2.EXPECT().EContainer().Return(nil).Once()
 	mockValue2.EXPECT().EInverseAdd(o, EMODEL_ELEMENT__EANNOTATIONS, GetPackage().GetEModelElement(), nil).Return(nil).Once()
 	mockValue2.EXPECT().EResource().Return(mockResource2).Once()
 	mockResource.EXPECT().Detached(o).Once()
@@ -102,6 +104,12 @@ func TestEAnnotationEModelElementSet(t *testing.T) {
 	mockAdapter.EXPECT().NotifyChanged(mock.Anything).Once()
 	o.SetEModelElement(mockValue2)
 	mock.AssertExpectationsForObjects(t, mockAdapter, mockValue, mockResource, mockValue2, mockResource2)
+
+	// one of the contents of the object as container: recursive containment, as EMF
+	mockValue3 := NewMockEModelElement(t)
+	mockValue3.EXPECT().EContainer().Return(o.AsEObject()).Once()
+	assert.Panics(t, func() { o.SetEModelElement(mockValue3) })
+	mock.AssertExpectationsForObjects(t, mockValue3)
 }
 
 func TestEAnnotationEModelElementBasicSet(t *testing.T) {
@@ -201,6 +209,7 @@ func TestEAnnotationESetFromID(t *testing.T) {
 		mockValue := NewMockEModelElement(t)
 		mockValue.EXPECT().EIsProxy().Return(false).Once()
 		mockValue.EXPECT().EResource().Return(nil).Once()
+		mockValue.EXPECT().EContainer().Return(nil).Once()
 		mockValue.EXPECT().EInverseAdd(o, EMODEL_ELEMENT__EANNOTATIONS, GetPackage().GetEModelElement(), nil).Return(nil).Once()
 		o.ESetFromID(EANNOTATION__EMODEL_ELEMENT, mockValue)
 		assert.Equal(t, mockValue, o.EGetFromID(EANNOTATION__EMODEL_ELEMENT, false))

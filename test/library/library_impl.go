@@ -137,6 +137,9 @@ func (l *libraryImpl) GetParentBranch() Library {
 // SetParentBranch set the value of parentBranch
 func (l *libraryImpl) SetParentBranch(newParentBranch Library) {
 	if newParentBranch != l.EInternalContainer() || (newParentBranch != nil && l.EContainerFeatureID() != LIBRARY__PARENT_BRANCH) {
+		if ecore.IsAncestor(l.AsEObject(), newParentBranch) {
+			panic("recursive containment not allowed: the new container is contained by the object")
+		}
 		var notifications ecore.ENotificationChain
 		if l.EInternalContainer() != nil {
 			notifications = l.EBasicRemoveFromContainer(notifications)

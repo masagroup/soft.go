@@ -66,6 +66,7 @@ func TestEFactoryEPackageSet(t *testing.T) {
 	// set with the mock value
 	mockValue := NewMockEPackage(t)
 	mockResource := NewMockEResource(t)
+	mockValue.EXPECT().EContainer().Return(nil).Once()
 	mockValue.EXPECT().EInverseAdd(o, EPACKAGE__EFACTORY_INSTANCE, GetPackage().GetEPackage(), nil).Return(nil).Once()
 	mockValue.EXPECT().EResource().Return(mockResource).Once()
 	mockResource.EXPECT().Attached(o).Once()
@@ -84,6 +85,7 @@ func TestEFactoryEPackageSet(t *testing.T) {
 	mockValue.EXPECT().EClass().Return(GetPackage().GetEPackage()).Once()
 	mockValue.EXPECT().EInverseRemove(o, EPACKAGE__EFACTORY_INSTANCE, nil, nil).Return(nil).Once()
 	mockValue.EXPECT().EResource().Return(mockResource).Once()
+	mockValue2.EXPECT().EContainer().Return(nil).Once()
 	mockValue2.EXPECT().EInverseAdd(o, EPACKAGE__EFACTORY_INSTANCE, GetPackage().GetEPackage(), nil).Return(nil).Once()
 	mockValue2.EXPECT().EResource().Return(mockResource2).Once()
 	mockResource.EXPECT().Detached(o).Once()
@@ -91,6 +93,12 @@ func TestEFactoryEPackageSet(t *testing.T) {
 	mockAdapter.EXPECT().NotifyChanged(mock.Anything).Once()
 	o.SetEPackage(mockValue2)
 	mock.AssertExpectationsForObjects(t, mockAdapter, mockValue, mockResource, mockValue2, mockResource2)
+
+	// one of the contents of the object as container: recursive containment, as EMF
+	mockValue3 := NewMockEPackage(t)
+	mockValue3.EXPECT().EContainer().Return(o.AsEObject()).Once()
+	assert.Panics(t, func() { o.SetEPackage(mockValue3) })
+	mock.AssertExpectationsForObjects(t, mockValue3)
 }
 
 func TestEFactoryEPackageBasicSet(t *testing.T) {
@@ -138,6 +146,7 @@ func TestEFactoryESetFromID(t *testing.T) {
 		mockValue := NewMockEPackage(t)
 		mockValue.EXPECT().EIsProxy().Return(false).Once()
 		mockValue.EXPECT().EResource().Return(nil).Once()
+		mockValue.EXPECT().EContainer().Return(nil).Once()
 		mockValue.EXPECT().EInverseAdd(o, EPACKAGE__EFACTORY_INSTANCE, GetPackage().GetEPackage(), nil).Return(nil).Once()
 		o.ESetFromID(EFACTORY__EPACKAGE, mockValue)
 		assert.Equal(t, mockValue, o.EGetFromID(EFACTORY__EPACKAGE, false))

@@ -70,6 +70,9 @@ func (e *EFactoryImpl) GetEPackage() EPackage {
 // SetEPackage set the value of ePackage
 func (e *EFactoryImpl) SetEPackage(newEPackage EPackage) {
 	if newEPackage != e.EInternalContainer() || (newEPackage != nil && e.EContainerFeatureID() != EFACTORY__EPACKAGE) {
+		if IsAncestor(e.AsEObject(), newEPackage) {
+			panic("recursive containment not allowed: the new container is contained by the object")
+		}
 		var notifications ENotificationChain
 		if e.EInternalContainer() != nil {
 			notifications = e.EBasicRemoveFromContainer(notifications)

@@ -90,6 +90,9 @@ func (e *EAnnotationImpl) GetEModelElement() EModelElement {
 // SetEModelElement set the value of eModelElement
 func (e *EAnnotationImpl) SetEModelElement(newEModelElement EModelElement) {
 	if newEModelElement != e.EInternalContainer() || (newEModelElement != nil && e.EContainerFeatureID() != EANNOTATION__EMODEL_ELEMENT) {
+		if IsAncestor(e.AsEObject(), newEModelElement) {
+			panic("recursive containment not allowed: the new container is contained by the object")
+		}
 		var notifications ENotificationChain
 		if e.EInternalContainer() != nil {
 			notifications = e.EBasicRemoveFromContainer(notifications)

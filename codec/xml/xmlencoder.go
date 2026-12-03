@@ -278,9 +278,33 @@ func (s *Encoder) saveTopObject(eObject ecore.EObject) {
 		s.saveElementID(eObject)
 		s.saveFeatures(eObject, false)
 	} else {
+		if !s.hasRootElement(eObject) {
+			// nothing to write: no document, where "/>" was written (audit F17)
+			s.error(ecore.NewEDiagnosticImpl("The document root of class "+eClass.GetName()+" holds no root element", s.location(), 0, 0))
+			return
+		}
 		s.str.startElement("")
 		s.saveFeatures(eObject, false)
 	}
+}
+
+// isDocumentRootFeature returns whether f is a feature of the document root of its package: a root
+// element of the documents of the package.
+func (s *Encoder) isDocumentRootFeature(f ecore.EStructuralFeature) bool {
+	eClass := f.GetEContainingClass()
+	return s.extendedMetaData != nil && eClass != nil && s.extendedMetaData.GetDocumentRoot(eClass.GetEPackage()) == eClass
+}
+
+// hasRootElement returns whether the document root eObject has a feature to write as the root
+// element of the document.
+func (s *Encoder) hasRootElement(eObject ecore.EObject) bool {
+	for it := eObject.EClass().GetEAllStructuralFeatures().Iterator(); it.HasNext(); {
+		eFeature := it.Next().(ecore.EStructuralFeature)
+		if s.getSaveFeatureKind(eFeature) != xsfkTransient && s.shouldSaveFeature(eObject, eFeature) {
+			return true
+		}
+	}
+	return false
 }
 
 func (s *Encoder) getRootFeature(eClassifier ecore.EClassifier) ecore.EStructuralFeature {
@@ -839,7 +863,7 @@ func (s *Encoder) getSaveFeatureKind(f ecore.EStructuralFeature) xmlSaveFeatureK
 			return xsfkTransient
 		}
 		// A kind="attribute" reference is an attribute, as the decoder reads it.
-		if s.extendedMetaData != nil && s.extendedMetaData.GetFeatureKind(f) == "attribute" {
+		if s.extendedMetaData != nil && s.extendedMetaData.GetFeatureKind(f) == "attribute" && !s.isDocumentRootFeature(f) {
 			if isMany {
 				return xsfkObjectAttributeMany
 			}
@@ -863,6 +887,11 @@ func (s *Encoder) getSaveFeatureKind(f ecore.EStructuralFeature) xmlSaveFeatureK
 		d := f.GetEType().(ecore.EDataType)
 		if !d.IsSerializable() {
 			return xsfkTransient
+		}
+		// A data type feature of a document root is a root element of simple type, as the decoder
+		// reads it: the document root has no element to hold an attribute or a text (audit F17).
+		if !isMany && s.isDocumentRootFeature(f) {
+			return xsfkDataTypeElementSingle
 		}
 		// A kind="simple" attribute is the element text, not an attribute.
 		if !isMany && s.extendedMetaData != nil && s.extendedMetaData.GetFeatureKind(f) == "simple" {

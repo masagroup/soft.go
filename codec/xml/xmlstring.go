@@ -179,6 +179,10 @@ func (s *xmlString) addContent(name string, content string) {
 	s.add(s.getElementIndent())
 	s.add("<")
 	s.add(name)
+	// the root element of a document root of simple type: the namespaces are declared on it
+	if s.firstElementMark == nil {
+		s.firstElementMark = s.mark()
+	}
 	s.add(">")
 	s.add(content)
 	s.add("</")

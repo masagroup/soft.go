@@ -891,6 +891,47 @@ func TestXMLEncoder_EncodeObjectOutsideResource(t *testing.T) {
 	assert.Equal(t, loaded, loaded.EGet(m.any))
 }
 
+// a data type feature of a document root is a root element of simple type, whatever its kind: it
+// was written as an attribute of the nameless element of the document root (audit F17)
+func TestXMLEncoder_DocumentRootOfSimpleType(t *testing.T) {
+	m := newDocumentRootModel()
+	f := ecore.GetFactory()
+	title := f.CreateEAttribute()
+	title.SetName("title")
+	title.SetEType(ecore.GetPackage().GetEString())
+	eAnnotation := f.CreateEAnnotation()
+	eAnnotation.SetSource(annotationURI)
+	eAnnotation.GetDetails().Put("name", "title")
+	eAnnotation.GetDetails().Put("namespace", "##targetNamespace")
+	title.GetEAnnotations().Add(eAnnotation)
+	m.documentRoot.GetEStructuralFeatures().Add(title)
+
+	options := map[string]any{OPTION_EXTENDED_META_DATA: NewExtendedMetaData()}
+	root := m.ePackage.GetEFactoryInstance().Create(m.documentRoot)
+	root.ESet(title, "hello")
+	eResource := m.newResourceSet().CreateResource(ecore.NewURI("title.xml"))
+	eResource.GetContents().Add(root)
+	document := encodeResource(t, eResource, options)
+	assert.Equal(t, "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<lib:title xmlns:lib=\"http://lib\">hello</lib:title>\n", document)
+
+	decoded := decodeResource(t, m.newResourceSet().CreateResource(ecore.NewURI("title.xml")), document, options)
+	assert.Equal(t, "hello", decoded.EGet(title))
+}
+
+// a document root without root element has no document to write: an error of the save, where it
+// wrote "/>" (audit F17)
+func TestXMLEncoder_EmptyDocumentRoot(t *testing.T) {
+	m := newDocumentRootModel()
+	options := map[string]any{OPTION_EXTENDED_META_DATA: NewExtendedMetaData()}
+	eResource := m.newResourceSet().CreateResource(ecore.NewURI("empty.xml"))
+	eResource.GetContents().Add(m.ePackage.GetEFactoryInstance().Create(m.documentRoot))
+	var buffer bytes.Buffer
+	NewEncoder(eResource, &buffer, options).EncodeResource()
+	require.False(t, eResource.GetErrors().Empty())
+	assert.Contains(t, diagnosticError(eResource.GetErrors()), "no root element")
+	assert.NotContains(t, buffer.String(), "/>")
+}
+
 // an XML document holds one root, as EMF's XMLSaveImpl writes it: the roots after the first are
 // not written, and the resource says so with a warning, where it was silent (audit F05)
 func TestXMLEncoder_SeveralRootsWarning(t *testing.T) {

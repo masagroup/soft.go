@@ -1106,7 +1106,8 @@ func (s *Encoder) getResourceHRef(resource ecore.EResource, object ecore.EObject
 // getIDRef returns the reference to eObject, an object of the document: its fragment in the
 // resource, or in the tree of the top object EncodeObject encodes when that one is in no resource
 // (the resource gives "/-1" to an object it does not contain, which could not be read back). An
-// object in no resource and out of that tree keeps "/-1", as EMF's XMLHelperImpl.getIDREF writes it.
+// object in no resource and out of that tree is a dangling reference: an error of the save, and
+// no reference, as EMF's XMLHelperImpl.getURIFragment reports it with handleDanglingHREF (audit F10).
 func (s *Encoder) getIDRef(eObject ecore.EObject) string {
 	if s.resource == nil {
 		return ""
@@ -1115,6 +1116,10 @@ func (s *Encoder) getIDRef(eObject ecore.EObject) string {
 	if fragment == "/-1" {
 		if topFragment, isInTop := s.getTopObjectFragment(eObject); isInTop {
 			return "#" + topFragment
+		}
+		if eObject.EResource() != s.resource {
+			s.handleDanglingHREF(eObject)
+			return ""
 		}
 	}
 	return "#" + fragment

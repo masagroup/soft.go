@@ -357,8 +357,19 @@ func (suite *EStoreEObjectImplWithCacheTestSuite) TestSetStore() {
 	require.Equal(t, nil, suite.o.GetEStore())
 	suite.o.SetEStore(mockStore)
 	require.Equal(t, mockStore, suite.o.GetEStore())
+
+	// the single values not cached are read from the store it leaves
+	mockAttribute := NewMockEAttribute(t)
+	suite.mockClass.EXPECT().GetEStructuralFeature(0).Return(suite.mockFeature).Once()
+	suite.mockFeature.EXPECT().IsTransient().Return(false).Once()
+	suite.mockFeature.EXPECT().IsMany().Return(true).Once()
+	suite.mockClass.EXPECT().GetEStructuralFeature(1).Return(mockAttribute).Once()
+	mockAttribute.EXPECT().IsTransient().Return(false).Once()
+	mockAttribute.EXPECT().IsMany().Return(false).Once()
+	mockStore.EXPECT().Get(suite.o, mockAttribute, NO_INDEX).Return(2).Once()
 	suite.o.SetEStore(nil)
 	require.Equal(t, nil, suite.o.GetEStore())
+	assert.Equal(t, 2, suite.o.getCached(1))
 }
 
 func (suite *EStoreEObjectImplWithCacheTestSuite) TestSetCache() {
@@ -405,6 +416,9 @@ func (suite *EStoreEObjectImplNoCacheTestSuite) TestSetStore() {
 	t := suite.T()
 	mockStore := NewMockEStore(t)
 	require.Equal(t, nil, suite.o.GetEStore())
+	// the list is kept, the single values dropped
+	suite.mockClass.EXPECT().GetEStructuralFeature(0).Return(suite.mockFeatureList).Once()
+	suite.mockFeatureList.EXPECT().IsMany().Return(true).Once()
 	suite.o.SetEStore(mockStore)
 	require.Equal(t, mockStore, suite.o.GetEStore())
 
@@ -415,6 +429,8 @@ func (suite *EStoreEObjectImplNoCacheTestSuite) TestSetStore() {
 	suite.mockAttribute.EXPECT().IsTransient().Return(false).Once()
 	suite.mockAttribute.EXPECT().IsMany().Return(false).Once()
 	mockStore.EXPECT().Get(suite.o, suite.mockAttribute, NO_INDEX).Return(2).Once()
+	// the list reads its elements from the store it leaves
+	mockStore.EXPECT().ToArray(suite.o, suite.mockFeatureList).Return([]any{1}).Once()
 	suite.o.SetEStore(nil)
 	require.Equal(t, nil, suite.o.GetEStore())
 }
@@ -430,4 +446,74 @@ func (suite *EStoreEObjectImplNoCacheTestSuite) TestSetCache() {
 
 func TestEStoreEObjectImplNoCache(t *testing.T) {
 	suite.Run(t, &EStoreEObjectImplNoCacheTestSuite{})
+}
+
+// newTestEStoreEObject returns an EStoreEObjectImpl of hybridTestClass, caching or not.
+func newTestEStoreEObject(cache bool) *EStoreEObjectImpl {
+	o := NewEStoreEObjectImpl(cache)
+	o.SetEClass(hybridTestClass())
+	return o
+}
+
+// A list held across a change of the store or of the caching of its object stays the list of its
+// feature: the object dropped it, and the next read made a second list, which did not see the
+// changes made through the first one (audit E06).
+func TestEStoreEObjectImpl_ListKeptByReconfigure(t *testing.T) {
+	items := hybridTestClass().GetEStructuralFeature(hybridTestItems)
+
+	t.Run("attach", func(t *testing.T) {
+		o := newTestEStoreEObject(false)
+		l := o.EGet(items).(EList)
+		l.Add(1)
+		// the object is encoded in its store, then attached to it
+		store := newHybridTestStore()
+		store.values[o] = map[EStructuralFeature]any{items: []any{1}}
+		o.SetEStore(store)
+
+		require.True(t, l == o.EGet(items), "the list held")
+		l.Add(2)
+		assert.Equal(t, []any{1, 2}, o.EGet(items).(EList).ToArray())
+		assert.Equal(t, []any{1, 2}, store.ToArray(o, items))
+	})
+
+	for _, cache := range []bool{false, true} {
+		t.Run(map[bool]string{false: "SetCache(true)", true: "SetCache(false)"}[cache], func(t *testing.T) {
+			o := newTestEStoreEObject(cache)
+			store := newHybridTestStore()
+			o.SetEStore(store)
+			l := o.EGet(items).(EList)
+			l.Add(1)
+			o.SetCache(!cache)
+
+			require.True(t, l == o.EGet(items), "cache %v: the list held", !cache)
+			l.Add(2)
+			assert.Equal(t, []any{1, 2}, o.EGet(items).(EList).ToArray())
+			assert.Equal(t, []any{1, 2}, store.ToArray(o, items))
+		})
+	}
+}
+
+// An object detached from its store keeps its values: its single values not cached, as those of
+// an object caching never read, were lost, and its lists kept reading and writing the store
+// (audit I08).
+func TestEStoreEObjectImpl_DetachedKeepsItsValues(t *testing.T) {
+	name := hybridTestClass().GetEStructuralFeature(hybridTestName)
+	items := hybridTestClass().GetEStructuralFeature(hybridTestItems)
+	for _, cache := range []bool{false, true} {
+		store := newHybridTestStore()
+		o := newTestEStoreEObject(cache)
+		o.SetEStore(store)
+		o.ESet(name, "a")
+		// in the store only
+		o.ClearCache()
+		l := o.EGet(items).(EList)
+		l.Add(1)
+
+		o.SetEStore(nil)
+		assert.Equal(t, "a", o.EGet(name), "cache %v", cache)
+		assert.Equal(t, []any{1}, l.ToArray(), "cache %v", cache)
+		l.Add(2)
+		assert.Equal(t, []any{1, 2}, o.EGet(items).(EList).ToArray(), "cache %v", cache)
+		assert.Equal(t, []any{1}, store.ToArray(o, items), "cache %v: the store is left", cache)
+	}
 }

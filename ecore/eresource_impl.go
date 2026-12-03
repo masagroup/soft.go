@@ -534,8 +534,27 @@ func (r *EResourceImpl) Unload() {
 	}
 }
 
+// DoUnload unloads the resource as EMF's ResourceImpl.doUnload: its contents are cleared, which
+// detaches them, then each former object of the resource is made a proxy of its URI, and loses its
+// adapters (unloaded). The objects were dropped without being told, and kept answering the
+// resource (audit D06).
 func (r *EResourceImpl) DoUnload() {
-	r.contents = nil
+	var objects []EObject
+	var fragments []string
+	if r.contents != nil && !r.contents.Empty() {
+		// the URIs of the objects while they are in the resource
+		resource := r.AsEResource()
+		for it := r.GetAllContents(); it.HasNext(); {
+			if object, _ := it.Next().(EObject); object != nil && object.EResource() == resource {
+				objects = append(objects, object)
+				fragments = append(fragments, r.GetURIFragment(object))
+			}
+		}
+		r.contents.Clear()
+	}
+	for i, object := range objects {
+		r.unloaded(object.(EObjectInternal), fragments[i])
+	}
 	r.errors = nil
 	r.warnings = nil
 	if r.objectIDManager != nil {
@@ -544,6 +563,16 @@ func (r *EResourceImpl) DoUnload() {
 	r.idMutex.Lock()
 	r.idIndex = nil
 	r.idMutex.Unlock()
+}
+
+// unloaded makes object, of fragment in the resource before its unload, a proxy, and removes its
+// adapters, as EMF's ResourceImpl.unloaded.
+func (r *EResourceImpl) unloaded(object EObjectInternal, fragment string) {
+	// the URI of an unresolved containment proxy is kept
+	if !object.EIsProxy() {
+		object.ESetProxyURI(NewURIBuilder(r.uri).SetFragment(fragment).URI())
+	}
+	object.EAdapters().Clear()
 }
 
 func (r *EResourceImpl) indexAttached(object EObject) {

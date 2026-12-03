@@ -10,6 +10,7 @@
 package ecore
 
 import (
+	"sync"
 	"sync/atomic"
 	"testing"
 
@@ -140,4 +141,82 @@ func TestEStoreEObject_UnsetDuringRead(t *testing.T) {
 			})
 		}
 	}
+}
+
+// transientTestClass is a class of a name, a transient attribute and a transient list.
+var transientTestClass = sync.OnceValue(func() EClass {
+	c := GetFactory().CreateEClass()
+	c.SetName("TransientTest")
+	name := GetFactory().CreateEAttribute()
+	name.SetName("name")
+	name.SetEType(GetPackage().GetEString())
+	tr := GetFactory().CreateEAttribute()
+	tr.SetName("tr")
+	tr.SetEType(GetPackage().GetEString())
+	tr.SetTransient(true)
+	trs := GetFactory().CreateEAttribute()
+	trs.SetName("trs")
+	trs.SetEType(GetPackage().GetEString())
+	trs.SetUpperBound(-1)
+	trs.SetTransient(true)
+	c.GetEStructuralFeatures().AddAll(NewImmutableEList([]any{name, tr, trs}))
+	return c
+})
+
+// The cache is the only place of the values of the transient features, and of all the values of an
+// object without store: ClearCache, SetCache and SetEStore dropped them with the values read from
+// the store (audit E07).
+func TestEStoreEObject_TransientValuesKept(t *testing.T) {
+	class := transientTestClass()
+	name, tr, trs := class.GetEStructuralFeature(0), class.GetEStructuralFeature(1), class.GetEStructuralFeature(2)
+	type object interface {
+		EObjectInternal
+		SetEClass(EClass)
+		EDynamicSet(int, any)
+		ClearCache()
+	}
+	newStoreObject := func(cache bool, store EStore) object {
+		o := NewEStoreEObjectImpl(cache)
+		o.SetEClass(class)
+		if store != nil {
+			o.SetEStore(store)
+		}
+		return o
+	}
+	for _, test := range []struct {
+		name   string
+		object func(store EStore) object
+		change func(o object, store EStore)
+	}{
+		{"compact, ClearCache", func(store EStore) object { return newTestCompactEStoreEObject(store) }, func(o object, _ EStore) { o.ClearCache() }},
+		{"cache, ClearCache", func(store EStore) object { return newStoreObject(true, store) }, func(o object, _ EStore) { o.ClearCache() }},
+		{"no cache, ClearCache", func(store EStore) object { return newStoreObject(false, store) }, func(o object, _ EStore) { o.ClearCache() }},
+		{"no cache, SetEStore", func(EStore) object { return newStoreObject(false, nil) }, func(o object, store EStore) { o.(*EStoreEObjectImpl).SetEStore(store) }},
+		{"cache, SetEStore", func(EStore) object { return newStoreObject(true, nil) }, func(o object, store EStore) { o.(*EStoreEObjectImpl).SetEStore(store) }},
+		{"SetCache(false)", func(store EStore) object { return newStoreObject(true, store) }, func(o object, _ EStore) { o.(*EStoreEObjectImpl).SetCache(false) }},
+		{"SetCache(true)", func(store EStore) object { return newStoreObject(false, store) }, func(o object, _ EStore) { o.(*EStoreEObjectImpl).SetCache(true) }},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			store := newHybridTestStore()
+			o := test.object(store)
+			o.SetEClass(class)
+			o.ESet(tr, "T")
+			o.EDynamicSet(2, NewBasicEList([]any{"x"}))
+			test.change(o, store)
+			assert.Equal(t, "T", o.EGet(tr))
+			if l, _ := o.EGet(trs).(EList); assert.NotNil(t, l) {
+				assert.Equal(t, []any{"x"}, l.ToArray())
+			}
+			assert.Nil(t, store.values[o][tr], "a transient value is not in the store")
+		})
+	}
+
+	t.Run("no store, ClearCache", func(t *testing.T) {
+		for _, o := range []object{newTestCompactEStoreEObject(nil), newStoreObject(false, nil), newStoreObject(true, nil)} {
+			o.SetEClass(class)
+			o.ESet(name, "n")
+			o.ClearCache()
+			assert.Equal(t, "n", o.EGet(name), "%T: the cache is the only place of the values", o)
+		}
+	})
 }

@@ -312,6 +312,8 @@ func TestEStoreEObjectImpl_CacheEpoch(t *testing.T) {
 	m := newReadBenchModel()
 	o := NewEStoreEObjectImpl(true)
 	o.SetEClass(m.class)
+	// ClearCache clears the values of an object with a store
+	o.SetEStore(newHybridTestStore())
 	epoch := o.epoch.Load()
 	o.SetCache(false)
 	_, cached := o.cacheIfAbsentAt(epoch, 1, "stale")

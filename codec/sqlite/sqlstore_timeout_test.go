@@ -63,3 +63,28 @@ func TestSQLStore_OperationGivesUpWhenWriterWaitsForLock(t *testing.T) {
 	release()
 	require.ErrorIs(t, s.Flush(context.Background()), ErrStoreOperationTimeout)
 }
+
+// Flush and Close wait for a writer busy longer than the operation timeout, and return the errors
+// of the operations: they returned ErrStoreOperationTimeout, and the flush, executed later, took
+// the errors nobody read (audit I06)
+func TestSQLStore_FlushWaitsAndReportsErrors(t *testing.T) {
+	timeout := 20 * time.Millisecond
+	for _, close := range []bool{false, true} {
+		s, _, _, _ := newWriterTestStore(t, map[string]any{OPTION_OPERATION_TIMEOUT: timeout})
+		s.AddRoot(nil) // a failing write
+		release := blockWriter(t, s)
+		time.AfterFunc(2*maxOperationTimeouts*timeout, release)
+		var err error
+		if close {
+			err = s.Close()
+		} else {
+			err = s.Flush(context.Background())
+		}
+		assert.Error(t, err, "close %v", close)
+		assert.NotErrorIs(t, err, ErrStoreOperationTimeout, "close %v", close)
+		if !close {
+			assert.NoError(t, s.Flush(context.Background()), "reported once")
+			require.NoError(t, s.Close())
+		}
+	}
+}

@@ -123,40 +123,45 @@ func (o *EStoreEObjectImpl) SetEStoreLocked(newStore EStore) {
 	cache := current.isCache()
 	old := o.reconfigure(newStore, cache, func(values []cachedFeatureValue) []cachedFeatureValue {
 		if newStore == nil {
-			if !cache {
-				// build cache with previous store
-				values = slices.Clone(values)
-				for featureID := range o.EClass().GetFeatureCount() {
-					if eFeature := o.eDynamicFeature(featureID); !eFeature.IsTransient() && !eFeature.IsMany() {
-						values = setFeatureValue(values, featureID, oldStore.Get(o.AsEObject(), eFeature, NO_INDEX))
+			// build cache with previous store: all the single values when not caching, the ones
+			// not cached yet when caching, which were lost (audit I08)
+			values = slices.Clone(values)
+			for featureID := range o.EClass().GetFeatureCount() {
+				if eFeature := o.eDynamicFeature(featureID); !eFeature.IsTransient() && !eFeature.IsMany() {
+					if cache && slices.ContainsFunc(values, func(v cachedFeatureValue) bool { return v.featureID == featureID }) {
+						continue
 					}
+					values = setFeatureValue(values, featureID, oldStore.Get(o.AsEObject(), eFeature, NO_INDEX))
 				}
 			}
 			return values
 		}
 		if !cache {
-			// clear properties because we are not caching
-			return nil
+			// clear the single values because we are not caching: the lists, bound to the new store
+			// below, are kept, as their holders keep them (audit E06), and the transient values,
+			// which are nowhere else (audit E07)
+			return o.keptValues(values)
 		}
 		return values
 	})
 	if newStore != nil {
 		// set container in store
 		o.setContainerInStore()
+	}
 
-		// set children collection store: the lists, and the lists of the maps, which were not bound
-		// and kept writing to no store (audit E03)
-		for _, v := range old {
-			if storeList := storeListOf(v.value); storeList != nil {
-				if o.lockedLists != nil && slices.Contains(*o.lockedLists, storeList) {
-					// locked with the object by Lock
-					storeList.SetEStoreLocked(newStore)
-				} else {
-					storeList.SetEStore(newStore)
-				}
-				if storeMap, _ := v.value.(*EStoreMap); storeMap != nil {
-					storeMap.resetIndex()
-				}
+	// set children collection store: the lists, and the lists of the maps, which were not bound
+	// and kept writing to no store (audit E03). Without store, they read their elements from the
+	// previous one, which they kept writing to (audit I08)
+	for _, v := range old {
+		if storeList := storeListOf(v.value); storeList != nil {
+			if o.lockedLists != nil && slices.Contains(*o.lockedLists, storeList) {
+				// locked with the object by Lock
+				storeList.SetEStoreLocked(newStore)
+			} else {
+				storeList.SetEStore(newStore)
+			}
+			if storeMap, _ := v.value.(*EStoreMap); storeMap != nil {
+				storeMap.resetIndex()
 			}
 		}
 	}
@@ -172,7 +177,10 @@ func (o *EStoreEObjectImpl) SetCache(cache bool) {
 	store := current.getStore()
 	old := o.reconfigure(store, cache, func(values []cachedFeatureValue) []cachedFeatureValue {
 		if store != nil {
-			return nil
+			// the single values are read again from the store; the lists, switched to the new
+			// caching below, are kept, as their holders keep them (audit E06), and the transient
+			// values, which are nowhere else (audit E07)
+			return o.keptValues(values)
 		}
 		return values
 	})
@@ -182,6 +190,16 @@ func (o *EStoreEObjectImpl) SetCache(cache bool) {
 			sc.SetCache(cache)
 		}
 	}
+}
+
+// keptValues returns the values of values a new store or caching keeps: the values of the
+// many-valued features, the lists and the maps of the object, made once by EDynamicGet, and the
+// values of the transient features, kept in the cache only.
+func (o *EStoreEObjectImpl) keptValues(values []cachedFeatureValue) []cachedFeatureValue {
+	return slices.DeleteFunc(slices.Clone(values), func(v cachedFeatureValue) bool {
+		eFeature := o.eDynamicFeature(v.featureID)
+		return eFeature == nil || !eFeature.IsMany() && !eFeature.IsTransient()
+	})
 }
 
 func (o *EStoreEObjectImpl) IsCache() bool {

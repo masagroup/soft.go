@@ -206,6 +206,24 @@ type sqlEncoder struct {
 	// an object, 0 while it does not: the operations of a store waiting for its writer give up
 	// only when it waits for a lock that they may hold (audit I03)
 	lockWaitStart atomic.Int64
+	// encoded, when set, collects the objects the encoder registers, and those it registers with
+	// their store once encoded: a store forgets them when its operation fails (audit I09)
+	encoded *sqlEncodedObjects
+}
+
+// sqlEncodedObjects are the objects registered by an encoder, and those registered with their
+// store once encoded, in their order.
+type sqlEncodedObjects struct {
+	registered []sqlEncodedObject
+	stored     []ecore.EObject
+}
+
+// sqlEncodedObject is an object registered by an encoder with id, and the id it had before, 0 for
+// none: the id of an Object, which it keeps.
+type sqlEncodedObject struct {
+	object     ecore.EObject
+	id         int64
+	previousID int64
 }
 
 // sqlDeferredTarget is the encoded value of a reference to an object of the encoded resource not
@@ -386,6 +404,7 @@ func (e *sqlEncoder) encodeObject(eObject ecore.EObject, sqlContainerID int64, c
 		// args
 		args := []any{}
 		// object id
+		previousID := sqlObjectID
 		if sqlObjectID != 0 {
 			args = append(args, sqlObjectID)
 		} else {
@@ -429,6 +448,9 @@ func (e *sqlEncoder) encodeObject(eObject ecore.EObject, sqlContainerID int64, c
 
 		// register object in registry
 		e.sqlIDManager.SetObjectID(eObject, sqlObjectID)
+		if e.encoded != nil {
+			e.encoded.registered = append(e.encoded.registered, sqlEncodedObject{eObject, sqlObjectID, previousID})
+		}
 
 		// lock object to ensure its object features values are not modified
 		// while encoding, until it is registered with its store. The lock is not reentrant:
@@ -512,6 +534,9 @@ func (e *sqlEncoder) encodeObject(eObject ecore.EObject, sqlContainerID int64, c
 		// register in sql object manager
 		// (must be done at the end otherwise internal data of eObject may disappear if its a EStoreEObject)
 		e.sqlObjectManager.registerObject(eObject, locked)
+		if e.encoded != nil {
+			e.encoded.stored = append(e.encoded.stored, eObject)
+		}
 	}
 	logger.Debug("object encoded", zap.Int64("id", sqlObjectID))
 	return sqlObjectID, nil
@@ -800,6 +825,9 @@ func (e *sqlEncoder) encodePackage(ePackage ecore.EPackage) (int64, error) {
 type Encoder struct {
 	sqlEncoder
 	resource ecore.EResource
+	// closePool closes the connection pool once the resource is encoded, failed or not: a writer
+	// encoder writes the database to its writer only when the encoding did not fail (audit H11)
+	closePool func(connPool *sqlitex.Pool, failed bool) error
 }
 
 func NewWriterEncoder(w io.Writer, resource ecore.EResource, options map[string]any) *Encoder {
@@ -816,13 +844,18 @@ func NewWriterEncoder(w io.Writer, resource ecore.EResource, options map[string]
 				}
 				return sqlitex.NewPool(dbPath, sqlitex.PoolOptions{Flags: sqlite.OpenReadWrite | sqlite.OpenCreate | sqlite.OpenURI})
 			},
-			func(connPool *sqlitex.Pool) (err error) {
+			func(connPool *sqlitex.Pool, failed bool) (err error) {
 				// close pool
 				defer func() {
 					if err2 := connPool.Close(); err2 != nil && err == nil {
 						err = err2
 					}
 				}()
+
+				// a failed encoding writes nothing (audit H11)
+				if failed {
+					return nil
+				}
 
 				// open connection
 				conn, err := connPool.Take(context.Background())
@@ -862,7 +895,7 @@ func NewWriterEncoder(w io.Writer, resource ecore.EResource, options map[string]
 			// reported by EncodeResource : a nil encoder would be a non nil EEncoder
 			return newSQLEncoder(
 				func() (*sqlitex.Pool, error) { return nil, err },
-				func(*sqlitex.Pool) error { return nil },
+				func(*sqlitex.Pool, bool) error { return nil },
 				resource,
 				options,
 			)
@@ -890,12 +923,17 @@ func NewWriterEncoder(w io.Writer, resource ecore.EResource, options map[string]
 				}
 				return connPool, err
 			},
-			func(connPool *sqlitex.Pool) error {
+			func(connPool *sqlitex.Pool, failed bool) error {
 				defer removeDB()
 
 				// close db
 				if err := connPool.Close(); err != nil {
 					return err
+				}
+
+				// a failed encoding writes nothing (audit H11)
+				if failed {
+					return nil
 				}
 
 				// open db file
@@ -924,12 +962,12 @@ func NewWriterEncoder(w io.Writer, resource ecore.EResource, options map[string]
 func NewDBEncoder(connPool *sqlitex.Pool, resource ecore.EResource, options map[string]any) *Encoder {
 	return newSQLEncoder(
 		func() (*sqlitex.Pool, error) { return connPool, nil },
-		func(conn *sqlitex.Pool) error { return nil },
+		func(*sqlitex.Pool, bool) error { return nil },
 		resource,
 		options)
 }
 
-func newSQLEncoder(connectionPoolProvider func() (*sqlitex.Pool, error), connectionPoolClose func(conn *sqlitex.Pool) error, resource ecore.EResource, options map[string]any) *Encoder {
+func newSQLEncoder(connectionPoolProvider func() (*sqlitex.Pool, error), connectionPoolClose func(connPool *sqlitex.Pool, failed bool) error, resource ecore.EResource, options map[string]any) *Encoder {
 	// options
 	schemaOptions := []sqlSchemaOption{}
 	objectIDName := ""
@@ -979,7 +1017,6 @@ func newSQLEncoder(connectionPoolProvider func() (*sqlitex.Pool, error), connect
 				schema:            newSqlSchema(append(schemaOptions, withQualifiedTables(true))...),
 				sqliteQueries:     map[string][]*query{},
 				connPoolProvider:  connectionPoolProvider,
-				connPoolClose:     connectionPoolClose,
 			},
 			isForced:         true,
 			isKeepDefaults:   isKeepDefaults,
@@ -988,7 +1025,8 @@ func newSQLEncoder(connectionPoolProvider func() (*sqlitex.Pool, error), connect
 			sqlObjectManager: newSqlEncoderObjectManager(),
 			sqlLockManager:   newSqlEncoderLockManager(),
 		},
-		resource: resource,
+		resource:  resource,
+		closePool: connectionPoolClose,
 	}
 	e.setLogger(logger)
 	return e
@@ -1002,25 +1040,33 @@ func (e *Encoder) EncodeResource() {
 		e.addError(err)
 		return
 	}
+	// failed until the last step succeeds, a panic too: the database written so far holds part of
+	// the model, and loads without error (audit H11)
+	failed := true
 	defer func() {
-		if err := e.connPoolClose(e.connPool); err != nil {
+		if err := e.closePool(e.connPool, failed); err != nil {
 			e.addError(err)
 		}
 	}()
-
-	if err := e.encodeVersion(); err != nil {
+	if err := e.encodeAll(); err != nil {
 		e.addError(err)
 		return
+	}
+	failed = false
+}
+
+// encodeAll encodes the version, the schema, the properties and the contents of the resource.
+func (e *Encoder) encodeAll() error {
+	if err := e.encodeVersion(); err != nil {
+		return err
 	}
 
 	if err := e.encodeSchema(); err != nil {
-		e.addError(err)
-		return
+		return err
 	}
 
 	if err := e.encodeProperties(); err != nil {
-		e.addError(err)
-		return
+		return err
 	}
 
 	// encode all the contents into db, then the references to the objects encoded after them
@@ -1029,15 +1075,14 @@ func (e *Encoder) EncodeResource() {
 		defer func() { e.deferred = nil }()
 		for it := contents.Iterator(); it.HasNext(); {
 			if err := e.encodeContent(it.Next().(ecore.EObject)); err != nil {
-				e.addError(err)
-				return
+				return err
 			}
 		}
 		if err := e.encodeDeferredReferences(); err != nil {
-			e.addError(err)
-			return
+			return err
 		}
 	}
+	return nil
 }
 
 func (e *Encoder) addError(err error) {

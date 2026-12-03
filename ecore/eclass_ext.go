@@ -39,11 +39,14 @@ type EClassExt struct {
 	// buildMutex serializes the builds that read the lists owned by the class (features,
 	// operations, super types: created lazily) and set the feature and operation IDs. A build
 	// may take the build mutex of a super class, never its own twice. Reads of built values
-	// never take it.
+	// never take it. See eClassBuild for the order in which builds take it.
 	buildMutex sync.Mutex
-	// buildOwner is the build holding buildMutex, nil when none: a build finds with it the builds
-	// it would wait for in a cycle of super types (see enterBuild).
-	buildOwner atomic.Pointer[eClassBuild]
+	// cycleMutex serializes the builds in a cycle of super types whose first class is this one
+	// (see eClassBuild). It is not used by a class in no cycle.
+	cycleMutex sync.Mutex
+	// order is the rank of the class among the classes created: the first class of a cycle is the
+	// one of lowest order.
+	order uint64
 
 	subClassesMutex sync.Mutex
 	subClasses      []eClassSubClasses
@@ -166,10 +169,9 @@ var (
 
 // eClassHierarchy builds the values derived from the super types of a class, for the build of the
 // same value in its sub classes: build is the build in progress in the calling goroutine. A class
-// whose build mutex build holds, or whose build mutex is held by a build waiting, through the
-// builds of other goroutines, for a class of build, is in a cycle of super types, an invalid model:
-// its value is nil, neither built again nor waited for (waiting would deadlock), and the recursion
-// over the super types ends, as EMF ends it with the classes whose computation is in progress.
+// whose build mutex build holds is in a cycle of super types, an invalid model: its value is nil,
+// not built again, and the recursion over the super types ends, as EMF ends it with the classes
+// whose computation is in progress.
 type eClassHierarchy interface {
 	getEAllSuperTypes(build *eClassBuild) EList
 	getEAllAttributes(build *eClassBuild) EList
@@ -187,63 +189,139 @@ func superValue(superClass EClass, build *eClassBuild, internal func(eClassHiera
 	return public(superClass)
 }
 
-// eClassBuild is a build of derived values in progress in one goroutine: it holds the build mutex
-// of each class it builds, each one a sub class of the next, and waits for the build mutex of at
-// most one more class. Builds take the build mutexes from the sub classes to the super classes:
-// builds wait for one another in a cycle only when the super types are in a cycle.
+// eClassBuild is a build of derived values in progress in one goroutine, used by that goroutine
+// only: it holds the build mutex of each class it builds, each one a sub class of the next
+// (audit C09).
+//
+// Builds take the build mutexes from the sub classes to the super classes: they wait for one
+// another in a cycle only when the super types are in a cycle. The classes of a cycle of super
+// types are then seen as one: a build enters a cycle by the cycle mutex of its first class (the
+// one of lowest order), held until it leaves the cycle, and takes the build mutexes of the
+// classes of the cycle under it only. The cycle mutexes and the build mutexes of the classes in
+// no cycle are then taken from the sub classes to the super classes of an acyclic hierarchy, each
+// one while holding those of its sub classes only: no build waits for another one in a cycle.
 type eClassBuild struct {
-	waiting atomic.Pointer[EClassExt]
+	// held are the classes the build holds, the class it started from first
+	held []heldClass
+	// firstOfCycle is the first class of the cycle of each class in a cycle of super types,
+	// reached from the class the build started from; nil when there is no cycle
+	firstOfCycle map[*EClassExt]*EClassExt
 }
 
-// maxBuildWaitChain bounds the walk of the builds waiting for one another: a longer chain is not
-// one the calling build is part of.
-const maxBuildWaitChain = 1024
+// heldClass is a class whose build mutex a build holds
+type heldClass struct {
+	eClass *EClassExt
+	// cycle is the first class of the cycle the build entered with this class, whose cycle mutex
+	// it holds; nil when it entered no cycle with it
+	cycle *EClassExt
+}
+
+// eClassOrder ranks the classes in the order of their creation (see EClassExt.order)
+var eClassOrder atomic.Uint64
 
 // enterBuild takes the build mutex of the class for build, a new build when nil, and returns the
-// build. It returns nil, without the mutex, when the build mutex is held by build, or by a build
-// waiting, through the builds of other goroutines, for a class of build: the class is then in a
-// cycle of super types with the classes of build, and waiting for it would deadlock.
+// build. It returns nil, without the mutex, when build holds the build mutex of the class already:
+// the class is in a cycle of super types with the classes of build.
 func (eClass *EClassExt) enterBuild(build *eClassBuild) *eClassBuild {
 	if build == nil {
-		build = &eClassBuild{}
+		build = &eClassBuild{firstOfCycle: superTypesCycles(eClass)}
+	} else if slices.ContainsFunc(build.held, func(h heldClass) bool { return h.eClass == eClass }) {
+		return nil
 	}
-	if !eClass.buildMutex.TryLock() {
-		// published before reading the owners: of two builds closing a cycle, the last one to wait
-		// finds the other one waiting
-		build.waiting.Store(eClass)
-		deadlock := eClass.buildWaitsFor(build)
-		if !deadlock {
-			eClass.buildMutex.Lock()
-		}
-		build.waiting.Store(nil)
-		if deadlock {
-			return nil
-		}
+	held := heldClass{eClass: eClass}
+	if first := build.firstOfCycle[eClass]; first != nil && !build.inCycle(first) {
+		first.cycleMutex.Lock()
+		held.cycle = first
 	}
-	eClass.buildOwner.Store(build)
+	eClass.buildMutex.Lock()
+	build.held = append(build.held, held)
 	return build
 }
 
-// exitBuild releases the build mutex taken by enterBuild.
-func (eClass *EClassExt) exitBuild() {
-	eClass.buildOwner.Store(nil)
+// exitBuild releases the build mutex taken by enterBuild for build, and the cycle mutex taken with
+// it.
+func (eClass *EClassExt) exitBuild(build *eClassBuild) {
+	held := build.held[len(build.held)-1]
+	build.held = build.held[:len(build.held)-1]
 	eClass.buildMutex.Unlock()
+	if held.cycle != nil {
+		held.cycle.cycleMutex.Unlock()
+	}
 }
 
-// buildWaitsFor reports whether the build holding the build mutex of the class is build, or waits
-// for it through the builds of other goroutines.
-func (eClass *EClassExt) buildWaitsFor(build *eClassBuild) bool {
-	for c, i := eClass, 0; c != nil && i < maxBuildWaitChain; i++ {
-		switch owner := c.buildOwner.Load(); owner {
-		case nil:
-			return false
-		case build:
-			return true
-		default:
-			c = owner.waiting.Load()
+// inCycle reports whether build holds the cycle mutex of first
+func (build *eClassBuild) inCycle(first *EClassExt) bool {
+	return slices.ContainsFunc(build.held, func(h heldClass) bool { return h.cycle == first })
+}
+
+// superTypesCycles returns the first class of the cycle of each class in a cycle of super types
+// reached from the class, nil when there is none: the strongly connected components of the super
+// types (Tarjan). The super types of a class are created with it (see Initialize), and read
+// without lock. A class that is not an EClassExt ends the walk: it builds its values on its own.
+func superTypesCycles(eClass *EClassExt) map[*EClassExt]*EClassExt {
+	var (
+		firstOfCycle map[*EClassExt]*EClassExt
+		index        = map[*EClassExt]int{}
+		lowLink      = map[*EClassExt]int{}
+		stack        []*EClassExt
+		onStack      = map[*EClassExt]bool{}
+	)
+	var visit func(c *EClassExt)
+	visit = func(c *EClassExt) {
+		index[c] = len(index)
+		lowLink[c] = index[c]
+		stack = append(stack, c)
+		onStack[c] = true
+		selfLoop := false
+		for superClass := range c.GetESuperTypes().All() {
+			superExt, ok := superClass.(*EClassExt)
+			switch {
+			case !ok:
+			case superExt == c:
+				selfLoop = true
+			case !isVisited(index, superExt):
+				visit(superExt)
+				lowLink[c] = min(lowLink[c], lowLink[superExt])
+			case onStack[superExt]:
+				lowLink[c] = min(lowLink[c], index[superExt])
+			}
+		}
+		if lowLink[c] != index[c] {
+			return
+		}
+		// c is the root of a component: the classes above it on the stack
+		i := len(stack) - 1
+		for stack[i] != c {
+			i--
+		}
+		component := stack[i:]
+		stack = stack[:i]
+		for _, member := range component {
+			onStack[member] = false
+		}
+		if len(component) == 1 && !selfLoop {
+			return
+		}
+		first := component[0]
+		for _, member := range component {
+			if member.order < first.order {
+				first = member
+			}
+		}
+		if firstOfCycle == nil {
+			firstOfCycle = map[*EClassExt]*EClassExt{}
+		}
+		for _, member := range component {
+			firstOfCycle[member] = first
 		}
 	}
-	return false
+	visit(eClass)
+	return firstOfCycle
+}
+
+func isVisited(index map[*EClassExt]int, c *EClassExt) bool {
+	_, visited := index[c]
+	return visited
 }
 
 type eSuperAdapter struct {
@@ -302,6 +380,7 @@ func newEClassExt() *EClassExt {
 
 func (eClass *EClassExt) Initialize() {
 	eClass.EClassImpl.Initialize()
+	eClass.order = eClassOrder.Add(1)
 	eClass.adapter = &eSuperAdapter{class: eClass}
 	eClass.EAdapters().Add(eClass.adapter)
 	// created now, not at the first access: the lists the derived values are built from are read
@@ -417,7 +496,7 @@ func (eClass *EClassExt) features(build *eClassBuild) *eClassFeatures {
 	if build = eClass.enterBuild(build); build == nil {
 		return nil
 	}
-	defer eClass.exitBuild()
+	defer eClass.exitBuild(build)
 	return eClass.allStructuralFeatures.get(func() *eClassFeatures { return eClass.buildEAllStructuralFeatures(build) })
 }
 
@@ -443,7 +522,7 @@ func (eClass *EClassExt) attributes(build *eClassBuild) *eClassAttributes {
 	if build = eClass.enterBuild(build); build == nil {
 		return nil
 	}
-	defer eClass.exitBuild()
+	defer eClass.exitBuild(build)
 	return eClass.allAttributes.get(func() *eClassAttributes { return eClass.buildEAllAttributes(build) })
 }
 
@@ -483,7 +562,7 @@ func (eClass *EClassExt) references(build *eClassBuild) *eClassReferences {
 	if build = eClass.enterBuild(build); build == nil {
 		return nil
 	}
-	defer eClass.exitBuild()
+	defer eClass.exitBuild(build)
 	return eClass.allReferences.get(func() *eClassReferences { return eClass.buildEAllReferences(build) })
 }
 
@@ -522,7 +601,7 @@ func (eClass *EClassExt) getEAllOperations(build *eClassBuild) EList {
 	if build = eClass.enterBuild(build); build == nil {
 		return nil
 	}
-	defer eClass.exitBuild()
+	defer eClass.exitBuild(build)
 	return eClass.allOperations.get(func() EList { return eClass.buildEAllOperations(build) })
 }
 
@@ -540,7 +619,7 @@ func (eClass *EClassExt) getEAllSuperTypes(build *eClassBuild) EList {
 	if build = eClass.enterBuild(build); build == nil {
 		return nil
 	}
-	defer eClass.exitBuild()
+	defer eClass.exitBuild(build)
 	return eClass.allSuperTypes.get(func() EList { return eClass.buildEAllSuperTypes(build) })
 }
 

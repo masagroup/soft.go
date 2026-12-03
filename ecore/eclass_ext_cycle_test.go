@@ -192,3 +192,58 @@ func TestEClassSuperTypesCycle_ConcurrentReads(t *testing.T) {
 		}
 	}
 }
+
+// Two cycles one above the other (a <-> b, then x <-> y above b) and a sub class c of a: reads from
+// every class at once do not deadlock, each build entering each cycle by the cycle mutex of its
+// first class (audit C09).
+func TestEClassSuperTypesCycle_StackedCyclesConcurrentReads(t *testing.T) {
+	for range 300 {
+		a, _, _ := newCycleClass("a")
+		b, _, _ := newCycleClass("b")
+		x, _, _ := newCycleClass("x")
+		y, _, _ := newCycleClass("y")
+		c, cAttribute, _ := newCycleClass("c")
+		// y and b created after the first class of their cycle, a and x
+		a.GetESuperTypes().Add(b)
+		b.GetESuperTypes().Add(a)
+		b.GetESuperTypes().Add(y)
+		y.GetESuperTypes().Add(x)
+		x.GetESuperTypes().Add(y)
+		c.GetESuperTypes().Add(a)
+		done := make(chan struct{})
+		var group sync.WaitGroup
+		for _, eClass := range []EClass{y, b, c, x, a} {
+			group.Go(func() { readDerived(eClass) })
+		}
+		go func() {
+			group.Wait()
+			close(done)
+		}()
+		select {
+		case <-done:
+		case <-time.After(5 * time.Second):
+			t.Fatal("deadlock: the reads of the classes of two cycles did not end")
+		}
+		// the values of the classes of a cycle depend on the class read first, as in one goroutine:
+		// the ones of c hold its own features and its direct super type in any order
+		assert.True(t, c.GetEAllStructuralFeatures().Contains(cAttribute))
+		assert.True(t, c.GetEAllSuperTypes().Contains(a))
+	}
+}
+
+// the first class of a cycle is the one created first, whichever class the cycle is reached from
+func TestEClassSuperTypesCycles_FirstClass(t *testing.T) {
+	a, _, _ := newCycleClass("a")
+	b, _, _ := newCycleClass("b")
+	c, _, _ := newCycleClass("c")
+	d, _, _ := newCycleClass("d")
+	b.GetESuperTypes().Add(c)
+	c.GetESuperTypes().Add(a)
+	a.GetESuperTypes().Add(b)
+	d.GetESuperTypes().Add(c)
+	for _, from := range []*EClassExt{a, b, c, d} {
+		cycles := superTypesCycles(from)
+		assert.Equal(t, map[*EClassExt]*EClassExt{a: a, b: a, c: a}, cycles)
+	}
+	assert.Nil(t, superTypesCycles(newEClassExt()))
+}

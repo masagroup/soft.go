@@ -775,9 +775,9 @@ func TestSQLDecoder_ProxyInvalidURI(t *testing.T) {
 	require.True(t, r.GetErrors().Empty(), diagnosticError(r.GetErrors()))
 	assert.True(t, r.GetContents().Get(0).(ecore.EObject).EGetResolve(m.concrete, false).(ecore.EObject).EIsProxy())
 
-	r = decodeHostile(t, m.resourceSet(), patchDatabase(t, data, `UPDATE "hostile.holder" SET concrete='%zz';`), nil)
+	r = decodeHostile(t, m.resourceSet(), patchDatabase(t, data, `UPDATE "hostile.holder" SET concrete='http://[bad/x';`), nil)
 	require.False(t, r.GetErrors().Empty())
-	assert.Contains(t, diagnosticError(r.GetErrors()), "invalid uri '%zz'")
+	assert.Contains(t, diagnosticError(r.GetErrors()), "invalid uri 'http://[bad/x'")
 }
 
 func TestSQLDecoder_ObjectOfAbstractClass(t *testing.T) {

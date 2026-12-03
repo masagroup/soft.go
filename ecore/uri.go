@@ -255,7 +255,7 @@ func ParseURI(rawURI string) (*URI, error) {
 		// text, escaped as written, as EMF's URI keeps them: url.Parse decodes the path, the
 		// fragment and the user info, and the uris derived from decoded components were the uris
 		// of other texts (audit D09)
-		url, err := url.Parse(rawURI)
+		url, err := url.Parse(escapeLoosePercents(rawURI))
 		if err != nil {
 			return nil, err
 		}
@@ -301,6 +301,39 @@ func ParseURI(rawURI string) (*URI, error) {
 		uri = uriCache.GetOrSet(rawURI, uri)
 	}
 	return uri, nil
+}
+
+// escapeLoosePercents escapes as "%25" each '%' of s that does not start an escape, for url.Parse to
+// validate the rest of s: EMF's URI.createURI does not validate escapes, and the components of a
+// uri keep the text as written (audit F18).
+func escapeLoosePercents(s string) string {
+	isLoose := func(i int) bool {
+		return s[i] == '%' && (i+2 >= len(s) || !isHexDigit(s[i+1]) || !isHexDigit(s[i+2]))
+	}
+	first := -1
+	for i := strings.IndexByte(s, '%'); i >= 0 && i < len(s); i++ {
+		if isLoose(i) {
+			first = i
+			break
+		}
+	}
+	if first < 0 {
+		return s
+	}
+	var b strings.Builder
+	b.Grow(len(s) + 8)
+	b.WriteString(s[:first])
+	for i := first; i < len(s); i++ {
+		b.WriteByte(s[i])
+		if isLoose(i) {
+			b.WriteString("25")
+		}
+	}
+	return b.String()
+}
+
+func isHexDigit(c byte) bool {
+	return '0' <= c && c <= '9' || 'a' <= c && c <= 'f' || 'A' <= c && c <= 'F'
 }
 
 func (uri *URI) Scheme() string {

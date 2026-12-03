@@ -376,3 +376,25 @@ func TestURI_IPv6Host(t *testing.T) {
 	built := NewURIFromComponents("http", "", "", "[::1]", "8080", "/p", "", "")
 	assert.Equal(t, "http://[::1]:8080/p", built.String())
 }
+
+// A '%' that is not an escape is kept as written, as EMF's URI.createURI, which does not validate
+// escapes: an id like "50%" in a fragment is a uri (audit F18). Other errors are kept.
+func TestURI_ParseURILenientEscapes(t *testing.T) {
+	for _, test := range []struct{ text, path, query, fragment string }{
+		{"other.xml#50%", "other.xml", "", "50%"},
+		{"dir/50%.xml", "dir/50%.xml", "", ""},
+		{"file:///a/100%/b.xml?x=5%#a%2", "/a/100%/b.xml", "x=5%", "a%2"},
+		{"other.xml#50%25", "other.xml", "", "50%25"},
+	} {
+		uri, err := ParseURI(test.text)
+		require.NoError(t, err, test.text)
+		assert.Equal(t, test.text, uri.String())
+		assert.Equal(t, test.path, uri.Path(), test.text)
+		assert.Equal(t, test.query, uri.Query(), test.text)
+		assert.Equal(t, test.fragment, uri.Fragment(), test.text)
+	}
+	for _, text := range []string{"http://[bad/x.xml#a", "2http:///file.txt", "a\x7fb"} {
+		_, err := ParseURI(text)
+		assert.Error(t, err, text)
+	}
+}

@@ -144,3 +144,40 @@ func TestEContainer_ResolveProxyNotification(t *testing.T) {
 		assert.Empty(t, adapter.notifications, "containment feature %d", featureID)
 	}
 }
+
+// A dynamic single reference with an inverse set to its current value notifies the "touch" SET,
+// as EMF's InternalSettingDelegateSingleEObject.dynamicSet and the dynamic attributes (audit A14).
+func TestESet_DynamicSingleReferenceSameValue(t *testing.T) {
+	node := GetFactory().CreateEClass()
+	node.SetName("Node")
+	child := GetFactory().CreateEReference()
+	child.SetName("child")
+	child.SetEType(node)
+	child.SetContainment(true)
+	node.GetEStructuralFeatures().Add(child)
+	friend := GetFactory().CreateEReference()
+	friend.SetName("friend")
+	friend.SetEType(node)
+	friend.SetEOpposite(friend)
+	node.GetEStructuralFeatures().Add(friend)
+
+	for _, reference := range []EReference{child, friend} {
+		o := NewDynamicEObjectImpl()
+		o.SetEClass(node)
+		value := NewDynamicEObjectImpl()
+		value.SetEClass(node)
+		o.ESet(reference, value)
+		adapter := &recordingTestAdapter{}
+		o.EAdapters().Add(adapter)
+
+		o.ESet(reference, value)
+		if assert.Len(t, adapter.notifications, 1, reference.GetName()) {
+			n := adapter.notifications[0]
+			assert.Equal(t, SET, n.GetEventType())
+			assert.Equal(t, reference, n.GetFeature())
+			assert.Equal(t, value, n.GetOldValue())
+			assert.Equal(t, value, n.GetNewValue())
+		}
+		assert.Equal(t, value, o.EGet(reference))
+	}
+}

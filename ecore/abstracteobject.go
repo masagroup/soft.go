@@ -709,6 +709,10 @@ func (o *AbstractEObject) eDynamicPropertiesSet(properties EDynamicProperties, d
 			if notifications != nil {
 				notifications.Dispatch()
 			}
+		} else if o.ENotificationRequired() {
+			// the current value: no inverse to update, but the "touch" SET is notified, as EMF's
+			// InternalSettingDelegateSingleEObject.dynamicSet and the dynamic attributes (audit A14)
+			o.ENotify(NewNotificationByFeature(o.AsEObject(), SET, dynamicFeature, oldValue, newValue, NO_INDEX))
 		}
 	} else {
 		// basic set

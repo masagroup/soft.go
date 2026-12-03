@@ -13,7 +13,9 @@ import (
 	"math/rand"
 	"testing"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
+	"github.com/stretchr/testify/require"
 )
 
 func TestEContentAdapter_SetTarget_EObject(t *testing.T) {
@@ -516,4 +518,79 @@ func TestEContentAdapterIntegration(t *testing.T) {
 	})).Once()
 	rs.GetResources().Remove(r)
 	mock.AssertExpectationsForObjects(t, mockAdapter)
+}
+
+// embeddedContentAdapter is a content adapter embedded in the struct that does the work, the way a
+// useful content adapter is written: the adapter lists hold the outer pointer.
+type embeddedContentAdapter struct {
+	*EContentAdapter
+}
+
+func newEmbeddedContentAdapter() *embeddedContentAdapter {
+	a := &embeddedContentAdapter{EContentAdapter: NewEContentAdapter()}
+	a.SetInterfaces(a)
+	return a
+}
+
+func newContentAdapterTestClass() (EClass, EReference) {
+	node := GetFactory().CreateEClass()
+	node.SetName("Node")
+	kids := GetFactory().CreateEReference()
+	kids.SetName("kids")
+	kids.SetEType(node)
+	kids.SetUpperBound(-1)
+	kids.SetContainment(true)
+	kids.SetResolveProxies(true)
+	node.GetEStructuralFeatures().Add(kids)
+	return node, kids
+}
+
+// A child removed from its container keeps a content adapter embedded in another struct while it is
+// still directly in an adapted resource: the checks looked for the inner adapter in lists that hold
+// the outer one (audit A05).
+func TestEContentAdapter_Embedded_RemoveKeepsAdapterOfResource(t *testing.T) {
+	node, kids := newContentAdapterTestClass()
+	adapter := newEmbeddedContentAdapter()
+	rs := NewEResourceSetImpl()
+	r1 := rs.CreateResource(NewURI("r1.xml"))
+	r2 := rs.CreateResource(NewURI("r2.xml"))
+	rs.EAdapters().Add(adapter)
+
+	root := NewDynamicEObjectImpl()
+	root.SetEClass(node)
+	child := NewDynamicEObjectImpl()
+	child.SetEClass(node)
+	r1.GetContents().Add(root)
+	root.EGet(kids).(EList).Add(child)
+	r2.GetContents().Add(child)
+	require.Same(t, r2, child.EResource())
+	require.True(t, child.EAdapters().Contains(adapter))
+
+	root.EGet(kids).(EList).Remove(child)
+	require.Same(t, r2, child.EResource())
+	assert.True(t, child.EAdapters().Contains(adapter), "child still in the adapted resource r2")
+}
+
+// A child removed from a resource keeps an embedded content adapter while it is still in an adapted
+// container (audit A05).
+func TestEContentAdapter_Embedded_RemoveKeepsAdapterOfContainer(t *testing.T) {
+	node, kids := newContentAdapterTestClass()
+	adapter := newEmbeddedContentAdapter()
+	rs := NewEResourceSetImpl()
+	r1 := rs.CreateResource(NewURI("r1.xml"))
+	r2 := rs.CreateResource(NewURI("r2.xml"))
+	rs.EAdapters().Add(adapter)
+
+	root := NewDynamicEObjectImpl()
+	root.SetEClass(node)
+	child := NewDynamicEObjectImpl()
+	child.SetEClass(node)
+	r1.GetContents().Add(root)
+	root.EGet(kids).(EList).Add(child)
+	r2.GetContents().Add(child)
+	require.True(t, child.EAdapters().Contains(adapter))
+
+	r2.GetContents().Remove(child)
+	require.Same(t, root, child.EContainer())
+	assert.True(t, child.EAdapters().Contains(adapter), "child still in the adapted container root")
 }

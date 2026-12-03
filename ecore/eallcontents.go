@@ -112,6 +112,27 @@ func yieldObject(o EObject, table *EClassTransitionsTable, resolve bool, yield f
 	return (!state.end || yield(o)) && yieldContents(o, state.features, table, resolve, yield)
 }
 
+// eGetIfSet returns the value of feature of o, and whether it was read: a many-valued feature not
+// set is not, and with single a single-valued one not set neither. The walks read each containment
+// of each object so: the feature is found in the class of o once, for EIsSet and EGet.
+func eGetIfSet(o EObject, feature EStructuralFeature, resolve bool, single bool) (any, bool) {
+	check := single || feature.IsMany()
+	if internal, _ := o.(EObjectInternal); internal != nil {
+		featureID := internal.EFeatureID(feature)
+		if featureID < 0 {
+			panic("The feature '" + feature.GetName() + "' is not a valid feature")
+		}
+		if check && !internal.EIsSetFromID(featureID) {
+			return nil, false
+		}
+		return internal.EGetFromID(featureID, resolve), true
+	}
+	if check && !o.EIsSet(feature) {
+		return nil, false
+	}
+	return o.EGetResolve(feature, resolve), true
+}
+
 // yieldContents yields the searched objects of the values of the features of o and of their
 // contents, false when the iteration is stopped. The contents of an object without features to
 // walk are not walked.
@@ -120,10 +141,10 @@ func yieldContents(o EObject, features []any, table *EClassTransitionsTable, res
 		feature := f.(EStructuralFeature)
 		// A many-valued feature not set is skipped without making its list; a single-valued one
 		// is read at once: not set, its value is nil, which the read tells as well.
-		if feature.IsMany() && !o.EIsSet(feature) {
+		value, read := eGetIfSet(o, feature, resolve, false)
+		if !read {
 			continue
 		}
-		value := o.EGetResolve(feature, resolve)
 		// the values of the feature: those of values when it is many, single otherwise
 		var values EIterator
 		var single EObject
@@ -172,10 +193,10 @@ func properContents(o EObject) iter.Seq[EObject] {
 func yieldProperContents(o EObject, features []any, yield func(EObject) bool) bool {
 	for _, f := range features {
 		feature := f.(EStructuralFeature)
-		if feature.IsMany() && !o.EIsSet(feature) {
+		value, read := eGetIfSet(o, feature, false, false)
+		if !read {
 			continue
 		}
-		value := o.EGetResolve(feature, false)
 		if feature.IsMany() {
 			list := value.(EList)
 			if objects, _ := list.(EObjectList); objects != nil {
@@ -234,10 +255,10 @@ func (f *eAllContentsFrame) next() EObject {
 		feature := f.features[f.cursor].(EStructuralFeature)
 		f.cursor++
 		// as yieldContents: EIsSet only spares the list of a many-valued feature not set
-		if feature.IsMany() && !o.EIsSet(feature) {
+		value, read := eGetIfSet(o, feature, true, false)
+		if !read {
 			continue
 		}
-		value := o.EGetResolve(feature, true)
 		if feature.IsMany() {
 			if values := value.(EList).Iterator(); values.HasNext() {
 				f.values = values

@@ -40,8 +40,7 @@ func (it *eContentsListIterator) HasNext() bool {
 			for it.featureCursor < features.Size() {
 				feature := features.Get(it.featureCursor).(EStructuralFeature)
 				it.featureCursor++
-				if o.EIsSet(feature) {
-					value := o.EGetResolve(feature, resolve)
+				if value, read := eGetIfSet(o, feature, resolve, true); read {
 					if feature.IsMany() {
 						// list of values
 						values := value.(EList)
@@ -99,8 +98,7 @@ func (l *eContentsList) Size() int {
 	size := 0
 	for it := l.features.Iterator(); it.HasNext(); {
 		eFeature := it.Next().(EStructuralFeature)
-		if l.o.EIsSet(eFeature) {
-			value := l.o.EGetResolve(eFeature, false)
+		if value, read := eGetIfSet(l.o, eFeature, false, true); read {
 			if eFeature.IsMany() {
 				list := value.(EList)
 				size += list.Size()
@@ -116,8 +114,7 @@ func (l *eContentsList) Size() int {
 func (l *eContentsList) Empty() bool {
 	for it := l.features.Iterator(); it.HasNext(); {
 		eFeature := it.Next().(EStructuralFeature)
-		if l.o.EIsSet(eFeature) {
-			value := l.o.EGetResolve(eFeature, false)
+		if value, read := eGetIfSet(l.o, eFeature, false, true); read {
 			if eFeature.IsMany() {
 				list := value.(EList)
 				if !list.Empty() {

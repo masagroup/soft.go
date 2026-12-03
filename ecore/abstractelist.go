@@ -212,7 +212,8 @@ func (list *AbstractEList) Remove(elem any) bool {
 func (list *AbstractEList) RemoveRange(fromIndex int, toIndex int) {
 	l := list.asInternal()
 	size := l.Size()
-	if fromIndex < 0 || fromIndex >= size {
+	// [size, size) is a valid empty range (audit B11)
+	if fromIndex < 0 || fromIndex > size {
 		panic("Index out of bounds: fromIndex=" + strconv.Itoa(fromIndex) + " size=" + strconv.Itoa(size))
 	}
 	if toIndex < 0 || toIndex > size {

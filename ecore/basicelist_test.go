@@ -213,6 +213,17 @@ func TestBasicEListRemoveRangeInvalid(t *testing.T) {
 	assert.Panics(t, func() { arr.RemoveRange(3, 2) })
 }
 
+func TestBasicEListRemoveRangeEmptyAtEnd(t *testing.T) {
+	// [size, size) is a valid empty range (audit B11)
+	arr := NewBasicEList([]any{2, 4})
+	assert.NotPanics(t, func() { arr.RemoveRange(2, 2) })
+	assert.Equal(t, []any{2, 4}, arr.ToArray())
+	empty := NewBasicEList([]any{})
+	assert.NotPanics(t, func() { empty.RemoveRange(0, 0) })
+	assert.Panics(t, func() { arr.RemoveRange(3, 3) })
+	assert.Panics(t, func() { arr.RemoveRange(-1, 0) })
+}
+
 func TestBasicEListRemoveRangeStart(t *testing.T) {
 	arr := NewBasicEList([]any{2, 4, 6, 8, 10})
 	arr.RemoveRange(0, 2)

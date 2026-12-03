@@ -25,6 +25,7 @@ const (
 	versionAttrib = "version"
 	uuidAttrib    = "uuid"
 	idAttrib      = "id"
+	xmiTag        = "XMI"
 )
 
 // Decoder is the XMI decoder: an XML decoder reading the xmi:type, xmi:version and xmi:uuid
@@ -73,4 +74,16 @@ func (l *Decoder) HandleAttributes(object ecore.EObject) {
 		l.SetObjectID(object, id)
 	}
 	l.Decoder.HandleAttributes(object)
+}
+
+// IsTopObjectsElement reports whether {space}local is xmi:XMI, the element holding the roots of a
+// document with several roots, as EMF's XMIHandler reads it
+func (l *Decoder) IsTopObjectsElement(space string, local string) bool {
+	if space != xmiURI || local != xmiTag {
+		return false
+	}
+	if version := l.GetAttributeValue(xmiURI, versionAttrib); len(version) > 0 {
+		l.xmiVersion = version
+	}
+	return true
 }

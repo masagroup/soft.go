@@ -59,6 +59,13 @@ type DecoderHooks interface {
 	HandleAttributes(object ecore.EObject)
 }
 
+// TopObjectsDecoderHook is a hook a decoder embedding Decoder may add (the XMI one does): it
+// reports whether the top element {space}local holds the roots of the document (xmi:XMI, as EMF's
+// XMIHandler reads it). Its children are read as the roots, and the element is no error.
+type TopObjectsDecoderHook interface {
+	IsTopObjectsElement(space string, local string) bool
+}
+
 type Decoder struct {
 	resource               ecore.EResource
 	interfaces             any
@@ -365,6 +372,9 @@ func (l *Decoder) startPrefixMapping(prefix string, uri string) {
 
 func (l *Decoder) processElement(space string, local string) {
 	if len(l.objects) == 0 {
+		if hook, _ := l.interfaces.(TopObjectsDecoderHook); hook != nil && len(l.elements) == 1 && hook.IsTopObjectsElement(space, local) {
+			return
+		}
 		eObject := l.createTopObject(space, local)
 		if eObject != nil {
 			if l.deferred != nil {

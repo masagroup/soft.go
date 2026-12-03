@@ -60,6 +60,14 @@ type EncoderHooks interface {
 	SaveNamespaces()
 }
 
+// TopObjectsEncoderHook is a hook an encoder embedding Encoder may add (the XMI one does): the
+// name of the element that holds the roots of a resource with several roots, as EMF's
+// XMISaveImpl.writeTopObjects writes them in xmi:XMI. Without it, the document holds the first
+// root only, as EMF's XMLSaveImpl writes it, and the resource gets a warning.
+type TopObjectsEncoderHook interface {
+	TopObjectsElement() string
+}
+
 type Encoder struct {
 	interfaces       any
 	w                io.Writer
@@ -166,7 +174,28 @@ func (s *Encoder) EncodeResource() {
 	if contents.Empty() {
 		return
 	}
+	if size := contents.Size(); size > 1 {
+		if hook, _ := s.interfaces.(TopObjectsEncoderHook); hook != nil && hook.TopObjectsElement() != "" {
+			s.encodeTopObjects(hook.TopObjectsElement(), contents)
+			return
+		}
+		s.resource.GetWarnings().Add(ecore.NewEDiagnosticImpl(
+			fmt.Sprintf("The resource has %d root objects: an XML document holds the first one only", size), s.location(), 0, 0))
+	}
 	s.encodeTopObject(contents.Get(0).(ecore.EObject))
+}
+
+// encodeTopObjects writes every root of contents in the element name, as EMF's
+// XMISaveImpl.writeTopObjects: the namespaces are declared on that element
+func (s *Encoder) encodeTopObjects(name string, contents ecore.EList) {
+	s.saveHeader()
+	s.rootPackage = contents.Get(0).(ecore.EObject).EClass().GetEPackage()
+	s.str.startElement(name)
+	for it := contents.Iterator(); it.HasNext(); {
+		s.saveTopObject(it.Next().(ecore.EObject))
+	}
+	s.str.endElement()
+	s.saveDocument()
 }
 
 func (s *Encoder) EncodeObject(eObject ecore.EObject) (err error) {
@@ -207,8 +236,11 @@ func (s *Encoder) encodeTopObject(eObject ecore.EObject) {
 	}
 
 	s.saveTopObject(eObject)
+	s.saveDocument()
+}
 
-	// namespaces
+// saveDocument declares the namespaces on the first element and writes the document
+func (s *Encoder) saveDocument() {
 	s.str.resetToFirstElementMark()
 	s.interfaces.(EncoderHooks).SaveNamespaces()
 

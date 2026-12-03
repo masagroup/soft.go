@@ -97,6 +97,9 @@ type Encoder struct {
 	// noNamespace is set by a schema without namespace: the names of the packages that are not
 	// qualified (ExtendedMetaData.IsQualified) are written without namespace
 	noNamespace bool
+	// topObject is the object EncodeObject encodes when it is in no resource: the references to
+	// its tree are written as if it were the root of the resource
+	topObject ecore.EObject
 }
 
 // schemaLocation is the location of the schema of a namespace, "" for a schema without namespace.
@@ -203,6 +206,9 @@ func (s *Encoder) EncodeObject(eObject ecore.EObject) (err error) {
 		if err == nil {
 			err = diagnostic
 		}
+	}
+	if eObject.EResource() == nil {
+		s.topObject = eObject
 	}
 	s.encodeTopObject(eObject)
 	return
@@ -1097,12 +1103,42 @@ func (s *Encoder) getResourceHRef(resource ecore.EResource, object ecore.EObject
 	return ecore.NewURIBuilder(resource.GetURI()).SetFragment(resource.GetURIFragment(object)).URI()
 }
 
+// getIDRef returns the reference to eObject, an object of the document: its fragment in the
+// resource, or in the tree of the top object EncodeObject encodes when that one is in no resource
+// (the resource gives "/-1" to an object it does not contain, which could not be read back). An
+// object in no resource and out of that tree keeps "/-1", as EMF's XMLHelperImpl.getIDREF writes it.
 func (s *Encoder) getIDRef(eObject ecore.EObject) string {
 	if s.resource == nil {
 		return ""
-	} else {
-		return "#" + s.resource.GetURIFragment(eObject)
 	}
+	fragment := s.resource.GetURIFragment(eObject)
+	if fragment == "/-1" {
+		if topFragment, isInTop := s.getTopObjectFragment(eObject); isInTop {
+			return "#" + topFragment
+		}
+	}
+	return "#" + fragment
+}
+
+// getTopObjectFragment returns the fragment of eObject in the tree of the top object, as the
+// resource would give it if the top object were its first root, and whether eObject is in that tree
+func (s *Encoder) getTopObjectFragment(eObject ecore.EObject) (string, bool) {
+	if s.topObject == nil {
+		return "", false
+	}
+	segments := []string{}
+	for internal, _ := eObject.(ecore.EObjectInternal); internal != nil; {
+		if ecore.EObject(internal) == s.topObject {
+			return "/" + strings.Join(append([]string{""}, segments...), "/"), true
+		}
+		container, _ := internal.EInternalContainer().(ecore.EObjectInternal)
+		if container == nil {
+			break
+		}
+		segments = append([]string{container.EURIFragmentSegment(internal.EContainingFeature(), internal)}, segments...)
+		internal = container
+	}
+	return "", false
 }
 
 func (s *Encoder) handleDanglingHREF(eObject ecore.EObject) {

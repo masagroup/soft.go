@@ -148,9 +148,13 @@ func TestSharedPackageLoad(t *testing.T) {
 }
 
 func TestSharedPackageLoadWithoutFactory(t *testing.T) {
-	// a resource set with the shared package and no factory has no implementation to create objects with
+	// a resource set with the shared package and no factory has no implementation to create objects
+	// with: the panic of the factory is an error of the resource
 	xmlProcessor := xml.NewProcessor(xml.ProcessorPackages([]ecore.EPackage{tournament.GetPackage()}))
-	assert.Panics(t, func() { xmlProcessor.Load(ecore.CreateFileURI(tournamentXML)) })
+	var resource ecore.EResource
+	require.NotPanics(t, func() { resource = xmlProcessor.Load(ecore.CreateFileURI(tournamentXML)) })
+	require.False(t, resource.GetErrors().Empty())
+	assert.Contains(t, resource.GetErrors().Get(0).(ecore.EDiagnostic).GetMessage(), "no implementation chosen")
 }
 
 func TestSharedPackageInstall(t *testing.T) {

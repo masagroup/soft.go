@@ -59,6 +59,26 @@ func TestResourceLoadNoCodec(t *testing.T) {
 	assert.Equal(t, "Unable to find codec for 'model.unknown'", diagnosticError(r.GetErrors()))
 }
 
+// a decoder panicking on its input leaves an error in a loaded resource, which is not loading anymore
+func TestResourceLoadDecoderPanic(t *testing.T) {
+	codecs := GetCodecRegistry()
+	codec := NewMockECodec(t)
+	decoder := NewMockEDecoder(t)
+	RegisterCodec("panicking", codec)
+	t.Cleanup(func() { delete(codecs.GetExtensionToCodecMap(), "panicking") })
+
+	r := NewEResourceImpl()
+	r.SetURI(NewURI("model.panicking"))
+	reader := strings.NewReader("")
+	codec.EXPECT().NewDecoder(r, reader, mock.Anything).Return(decoder).Once()
+	decoder.EXPECT().DecodeResource().Run(func() { panic("index out of range") }).Once()
+	require.NotPanics(t, func() { r.LoadWithReader(reader, nil) })
+	assert.True(t, r.IsLoaded())
+	assert.False(t, r.IsLoading())
+	require.Equal(t, 1, r.GetErrors().Size())
+	assert.Equal(t, "Unable to load 'model.panicking': index out of range", diagnosticError(r.GetErrors()))
+}
+
 func TestResourceGetURIFragment(t *testing.T) {
 
 	// id attribute

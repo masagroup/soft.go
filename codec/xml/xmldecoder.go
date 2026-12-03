@@ -503,6 +503,9 @@ func (l *Decoder) createObjectFromTypeName(eObject ecore.EObject, qname string, 
 	eFactory := l.getFactoryForSpace(space)
 	if eFactory == nil {
 		l.handleUnknownPackage(prefix, space)
+		// as EMF's XMLHandler.createObjectFromTypeName, which always ends with processObject: the
+		// callers pop an entry, and a placeholder keeps the stack in step with the elements
+		l.processObject(nil)
 		return nil
 	}
 
@@ -628,7 +631,23 @@ func (l *Decoder) setFeatureValue(eObject ecore.EObject,
 		} else if kind == xlfkManyAdd {
 			appendLoaded(eList, value)
 		} else {
-			eList.MoveObject(position, value)
+			// as EMF's XMLHelperImpl.setManyReference: the value is moved to its position when the
+			// other side of the reference has put it in the list, and inserted there otherwise (a
+			// document naming one side only, or every reference resolved at the end with
+			// OPTION_DEFERRED_REFERENCE_RESOLUTION). A position out of the list is reported, as EMF
+			// reports the exception of the list.
+			index := eList.IndexOf(value)
+			size := eList.Size()
+			switch {
+			case index == -1 && position <= size:
+				eList.Insert(position, value)
+			case index != -1 && position < size:
+				eList.Move(index, position)
+			default:
+				l.error(ecore.NewEDiagnosticImpl(
+					fmt.Sprintf("Invalid position %d of a reference of feature '%s': the list has %d elements", position, eFeature.GetName(), size),
+					l.location(), int(l.decoder.InputOffset()), 0))
+			}
 		}
 	default:
 		eObject.ESet(eFeature, value)
@@ -826,7 +845,9 @@ func (l *Decoder) setValueFromId(eObject ecore.EObject, eReference ecore.ERefere
 				if eProxy != nil {
 					l.handleProxy(eProxy, id)
 				}
+				// pop what the creation of the proxy pushed, as EMF's XMLHandler.setValueFromId
 				l.objects = l.objects[:len(l.objects)-1]
+				l.types = l.types[:len(l.types)-1]
 				qName = ""
 				position++
 				continue

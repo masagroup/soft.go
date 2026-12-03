@@ -271,7 +271,16 @@ type sqlEncodedObject struct {
 // sqlDeferredTarget is the encoded value of a reference to an object of the encoded resource not
 // encoded yet: its id is written once all the objects are encoded.
 type sqlDeferredTarget struct {
-	object ecore.EObject
+	object   ecore.EObject
+	isObject bool // a reference written as the id of a row of the objects table, not as a text
+}
+
+// placeholder returns the value of the cell until the id of the target is written
+func (t sqlDeferredTarget) placeholder() any {
+	if t.isObject {
+		return nil
+	}
+	return ""
 }
 
 // sqlDeferredReference is the cell of a reference whose target was not encoded yet: the column of
@@ -282,7 +291,7 @@ type sqlDeferredReference struct {
 	objectID int64
 	idx      float64
 	isList   bool
-	target   ecore.EObject
+	target   sqlDeferredTarget
 }
 
 // sqlDeferredReferences are the references to the objects of resource encoded after them
@@ -305,13 +314,26 @@ func (e *sqlEncoder) deferReference(reference sqlDeferredReference) {
 
 // encodeDeferredReferences writes the references to the objects encoded after them
 func (e *sqlEncoder) encodeDeferredReferences() error {
-	for _, reference := range e.deferred.references {
-		var value string
-		if sqlID, isEncoded := e.encodedObjectID(reference.target); isEncoded {
-			value = strconv.FormatInt(sqlID, 10)
+	// encoding a target may defer references
+	for i := 0; i < len(e.deferred.references); i++ {
+		reference := e.deferred.references[i]
+		var value any
+		if sqlID, isEncoded := e.encodedObjectID(reference.target.object); isEncoded {
+			if reference.target.isObject {
+				value = sqlID
+			} else {
+				value = strconv.FormatInt(sqlID, 10)
+			}
+		} else if reference.target.isObject {
+			// not encoded : not in the contents of the resource, written without container
+			sqlID, err := e.encodeObject(reference.target.object, -1, -1)
+			if err != nil {
+				return err
+			}
+			value = sqlID
 		} else {
 			// not encoded : not in the contents of the resource
-			value = e.relativizeURI(ecore.GetURI(reference.target)).String()
+			value = e.relativizeURI(ecore.GetURI(reference.target.object)).String()
 		}
 		query := "UPDATE " + sqlEscapeIdentifier(reference.table.name) + " SET " + sqlEscapeIdentifier(reference.column.columnName) + "=? WHERE " + reference.table.keyName() + "=?"
 		args := []any{value, reference.objectID}
@@ -530,8 +552,8 @@ func (e *sqlEncoder) encodeObject(eObject ecore.EObject, sqlContainerID int64, c
 							return -1, err
 						}
 						if target, isDeferred := columnValue.(sqlDeferredTarget); isDeferred {
-							e.deferReference(sqlDeferredReference{table: classTable, column: featureColumn, objectID: sqlObjectID, target: target.object})
-							columnValue = ""
+							e.deferReference(sqlDeferredReference{table: classTable, column: featureColumn, objectID: sqlObjectID, target: target})
+							columnValue = target.placeholder()
 						}
 						columnValues[featureColumn.index] = columnValue
 					} else if featureTable := featureData.schema.table; featureTable != nil {
@@ -550,8 +572,8 @@ func (e *sqlEncoder) encodeObject(eObject ecore.EObject, sqlContainerID int64, c
 							}
 							if target, isDeferred := converted.(sqlDeferredTarget); isDeferred {
 								valueColumn := featureTable.columns[len(featureTable.columns)-1]
-								e.deferReference(sqlDeferredReference{table: featureTable, column: valueColumn, objectID: sqlObjectID, idx: index, isList: true, target: target.object})
-								converted = ""
+								e.deferReference(sqlDeferredReference{table: featureTable, column: valueColumn, objectID: sqlObjectID, idx: index, isList: true, target: target})
+								converted = target.placeholder()
 							}
 							if err := e.executeQuery(
 								featureTable.insertQuery(),
@@ -591,6 +613,14 @@ func (e *sqlEncoder) encodeFeatureValue(containerID int64, featureData *sqlEncod
 		switch featureData.schema.featureKind {
 		case sfkObject, sfkObjectList:
 			eObject := value.(ecore.EObject)
+			if eReference, _ := featureData.schema.feature.(ecore.EReference); eReference != nil && !eReference.IsContainment() {
+				// a reference which does not resolve proxies: the object is not contained by the
+				// referring one. One of the resource encoded later is written then, with its container
+				if _, isEncoded := e.sqlIDManager.GetObjectID(eObject); !isEncoded && e.isDeferred(eObject) {
+					return sqlDeferredTarget{object: eObject, isObject: true}, nil
+				}
+				return e.encodeObject(eObject, -1, -1)
+			}
 			return e.encodeObject(eObject, containerID, featureData.featureID)
 		case sfkObjectReference, sfkObjectReferenceList:
 			eObject := value.(ecore.EObject)

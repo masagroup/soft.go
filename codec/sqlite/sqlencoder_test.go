@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"strconv"
 	"testing"
 
 	"github.com/masagroup/soft.go/codec/xml"
@@ -526,4 +527,82 @@ func TestSQLEncoder_SameClassNameInTwoPackages(t *testing.T) {
 	require.Equal(t, 2, eDecoded.GetContents().Size())
 	assert.Equal(t, "t", eDecoded.GetContents().Get(0).(ecore.EObject).EGet(title))
 	assert.Equal(t, "w", eDecoded.GetContents().Get(1).(ecore.EObject).EGet(weight))
+}
+
+// an object reached by a non-containment reference which does not resolve proxies, before its
+// container, is written with its container, and once
+func TestSQLEncoder_ReferenceBeforeContainment(t *testing.T) {
+	f := ecore.GetFactory()
+	ePackage := f.CreateEPackage()
+	ePackage.SetName("refs")
+	ePackage.SetNsURI("http://refs")
+	ePackage.SetEFactoryInstance(f.CreateEFactory())
+	root := f.CreateEClass()
+	root.SetName("Root")
+	item := f.CreateEClass()
+	item.SetName("Item")
+	ePackage.GetEClassifiers().AddAll(ecore.NewImmutableEList([]any{root, item}))
+	newReference := func(name string, many, containment bool) ecore.EReference {
+		eReference := f.CreateEReference()
+		eReference.SetName(name)
+		eReference.SetEType(item)
+		eReference.SetContainment(containment)
+		eReference.SetResolveProxies(false)
+		if many {
+			eReference.SetUpperBound(ecore.UNBOUNDED_MULTIPLICITY)
+		}
+		root.GetEStructuralFeatures().Add(eReference)
+		return eReference
+	}
+	// the references come before the containment
+	first := newReference("first", false, false)
+	all := newReference("all", true, false)
+	items := newReference("items", true, true)
+
+	rs := ecore.NewEResourceSetImpl()
+	rs.GetPackageRegistry().RegisterPackage(ePackage)
+	eResource := rs.CreateResource(ecore.NewURI("file:///refs.sqlite"))
+	eRoot := ePackage.GetEFactoryInstance().Create(root)
+	eItems := eRoot.EGet(items).(ecore.EList)
+	for range 3 {
+		eItems.Add(ePackage.GetEFactoryInstance().Create(item))
+	}
+	eRoot.ESet(first, eItems.Get(1))
+	eRoot.EGet(all).(ecore.EList).AddAll(ecore.NewImmutableEList([]any{eItems.Get(2), eItems.Get(0)}))
+	eResource.GetContents().Add(eRoot)
+
+	options := map[string]any{OPTION_CONTAINER_ID: true}
+	dbPath := filepath.Join(t.TempDir(), "refs.sqlite")
+	w, err := os.Create(dbPath)
+	require.NoError(t, err)
+	NewWriterEncoder(w, eResource, options).EncodeResource()
+	require.NoError(t, w.Close())
+	require.True(t, eResource.GetErrors().Empty(), diagnosticError(eResource.GetErrors()))
+
+	// the items are written once, contained by the root in items
+	conn, err := sqlite.OpenConn(dbPath, sqlite.OpenReadOnly)
+	require.NoError(t, err)
+	defer conn.Close()
+	containers := []string{}
+	require.NoError(t, sqlitex.Execute(conn, `SELECT containerID,containerFeatureID FROM ".objects" ORDER BY objectID`, &sqlitex.ExecOptions{
+		ResultFunc: func(stmt *sqlite.Stmt) error {
+			containers = append(containers, stmt.ColumnText(0)+","+stmt.ColumnText(1))
+			return nil
+		},
+	}))
+	itemsID := strconv.Itoa(root.GetFeatureID(items))
+	assert.ElementsMatch(t, []string{",", "1," + itemsID, "1," + itemsID, "1," + itemsID}, containers)
+
+	// decoded as the same objects
+	r, err := os.Open(dbPath)
+	require.NoError(t, err)
+	defer r.Close()
+	decoded := rs.CreateResource(ecore.NewURI("file:///decoded.sqlite"))
+	NewReaderDecoder(r, decoded, options).DecodeResource()
+	require.True(t, decoded.GetErrors().Empty(), diagnosticError(decoded.GetErrors()))
+	dRoot := decoded.GetContents().Get(0).(ecore.EObject)
+	dItems := dRoot.EGet(items).(ecore.EList)
+	require.Equal(t, 3, dItems.Size())
+	assert.Same(t, dItems.Get(1), dRoot.EGet(first))
+	assert.Equal(t, []any{dItems.Get(2), dItems.Get(0)}, dRoot.EGet(all).(ecore.EList).ToArray())
 }

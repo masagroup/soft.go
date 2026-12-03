@@ -83,3 +83,83 @@ func TestJSONEncoder_EncodeObject(t *testing.T) {
 	assert.Nil(t, err)
 	assert.Equal(t, strings.ReplaceAll(string(bytes), "\r\n", "\n"), strings.ReplaceAll(buffer.String(), "\r\n", "\n"))
 }
+
+func loadTestModel(t *testing.T, resourceSet ecore.EResourceSet, modelURI *ecore.URI) (ecore.EResource, ecore.EObject) {
+	// load package
+	r := resourceSet.CreateResource(modelURI)
+	r.SetObjectIDManager(ecore.NewIncrementalIDManager())
+	r.Load()
+	require.True(t, r.IsLoaded())
+	require.True(t, r.GetErrors().Empty(), diagnosticError(r.GetErrors()))
+	require.True(t, r.GetWarnings().Empty(), diagnosticError(r.GetWarnings()))
+	require.Equal(t, 1, r.GetContents().Size())
+
+	// retrieve root object
+	return r, r.GetContents().Get(0).(ecore.EObject)
+}
+
+// an unset feature with a default value is saved only with the keep defaults option
+func TestJSONEncoder_KeepDefaults(t *testing.T) {
+	f := ecore.GetFactory()
+	ePackage := f.CreateEPackage()
+	ePackage.SetName("lib")
+	ePackage.SetNsURI("http://lib")
+	ePackage.SetNsPrefix("lib")
+	ePackage.SetEFactoryInstance(f.CreateEFactory())
+	eBook := f.CreateEClass()
+	eBook.SetName("Book")
+	ePackage.GetEClassifiers().Add(eBook)
+	ePages := f.CreateEAttribute()
+	ePages.SetName("pages")
+	ePages.SetEType(ecore.GetPackage().GetEInt())
+	ePages.SetDefaultValueLiteral("100")
+	eBook.GetEStructuralFeatures().Add(ePages)
+	eTitle := f.CreateEAttribute()
+	eTitle.SetName("title")
+	eTitle.SetEType(ecore.GetPackage().GetEString())
+	eBook.GetEStructuralFeatures().Add(eTitle)
+
+	eResource := ecore.NewEResourceImpl()
+	eResource.SetURI(ecore.NewURI("file:///library.json"))
+	eResource.GetContents().Add(ePackage.GetEFactoryInstance().Create(eBook))
+
+	encode := func(options map[string]any) string {
+		var buffer bytes.Buffer
+		NewEncoder(eResource, &buffer, options).EncodeResource()
+		require.True(t, eResource.GetErrors().Empty(), diagnosticError(eResource.GetErrors()))
+		return buffer.String()
+	}
+	assert.NotContains(t, encode(nil), `"pages"`)
+	assert.NotContains(t, encode(map[string]any{OPTION_KEEP_DEFAULTS: false}), `"pages"`)
+	document := encode(map[string]any{OPTION_KEEP_DEFAULTS: true})
+	assert.Contains(t, document, `"pages":"100"`)
+	// a feature without a default value is still not saved
+	assert.NotContains(t, document, `"title"`)
+}
+
+// a JSON document holds one root: a resource with several roots is a save error, where the roots
+// after the first were lost silently (audit G06)
+func TestJSONEncoder_SeveralRoots(t *testing.T) {
+	f := ecore.GetFactory()
+	ePackage := f.CreateEPackage()
+	ePackage.SetName("lib")
+	ePackage.SetNsURI("http://lib")
+	ePackage.SetEFactoryInstance(f.CreateEFactory())
+	eBook := f.CreateEClass()
+	eBook.SetName("Book")
+	ePackage.GetEClassifiers().Add(eBook)
+
+	eResource := ecore.NewEResourceImpl()
+	eResource.SetURI(ecore.NewURI("file:///library.json"))
+	eResource.GetContents().Add(ePackage.GetEFactoryInstance().Create(eBook))
+
+	var buffer bytes.Buffer
+	NewEncoder(eResource, &buffer, nil).EncodeResource()
+	require.True(t, eResource.GetErrors().Empty(), diagnosticError(eResource.GetErrors()))
+
+	eResource.GetContents().Add(ePackage.GetEFactoryInstance().Create(eBook))
+	buffer.Reset()
+	NewEncoder(eResource, &buffer, nil).EncodeResource()
+	require.Equal(t, 1, eResource.GetErrors().Size())
+	assert.Contains(t, diagnosticError(eResource.GetErrors()), "2 root objects")
+}

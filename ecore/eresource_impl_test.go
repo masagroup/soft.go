@@ -2,9 +2,12 @@ package ecore
 
 import (
 	"errors"
+	"fmt"
 	"io"
+	"reflect"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -240,16 +243,6 @@ func TestResourceDiagnosticsAreNotUnique(t *testing.T) {
 	}
 }
 
-func BenchmarkResourceErrorsAdd(b *testing.B) {
-	const diagnostics = 50_000
-	for b.Loop() {
-		errors := NewEResourceImpl().GetErrors()
-		for i := range diagnostics {
-			errors.Add(NewEDiagnosticImpl("Unresolved reference", "location", i, 0))
-		}
-	}
-}
-
 // unloadTestListener counts the objects detached from a resource.
 type unloadTestListener struct {
 	detached []EObject
@@ -399,4 +392,206 @@ func TestResourceLoadReaderErrorIsLoaded(t *testing.T) {
 	r.Unload()
 	r.Load()
 	assert.Equal(t, 2, handler.readers)
+}
+
+func TestEResourceImpl_AttachedDetached_Contents(t *testing.T) {
+	p := newEAllContentsBenchPackage()
+	root, count := p.newTree(2, 3, 1)
+	resource := NewEResourceImpl()
+	idManager := NewIncrementalIDManager()
+	resource.SetObjectIDManager(idManager)
+	resource.GetContents().Add(root)
+	for o := range AllContents(root) {
+		assert.NotEmpty(t, idManager.GetID(o), "%v", o)
+	}
+	assert.Equal(t, count+1, len(slices.Collect(AllContents(resource))))
+	resource.GetContents().Remove(root)
+	for o := range AllContents(root) {
+		assert.Nil(t, idManager.GetID(o))
+	}
+}
+
+func TestEResourceImpl_GetAllContents_Prune(t *testing.T) {
+	p := newEAllContentsBenchPackage()
+	resource, _ := newAllContentsResource(p, 3, 3, 2)
+	// prune the nodes of the many containment, then the roots
+	for _, pruned := range []func(EObject) bool{
+		func(o EObject) bool { return o.EContainingFeature() == p.children },
+		func(o EObject) bool { return o.EContainer() == nil },
+	} {
+		expected := []EObject{}
+		for it := newTreeResourceAllContentsIterator(resource).(*treeIterator); it.HasNext(); {
+			o := it.Next().(EObject)
+			expected = append(expected, o)
+			if pruned(o) {
+				it.Prune()
+			}
+		}
+		objects := []EObject{}
+		for it := resource.GetAllContents().(*eAllContentsIterator); it.HasNext(); {
+			o := it.Next().(EObject)
+			objects = append(objects, o)
+			if pruned(o) {
+				it.Prune()
+			}
+		}
+		assert.Equal(t, expected, objects)
+	}
+	// each root pruned, only the roots are iterated
+	roots := []any{}
+	for it := resource.GetAllContents().(*eAllContentsIterator); it.HasNext(); {
+		roots = append(roots, it.Next())
+		it.Prune()
+	}
+	assert.Equal(t, resource.GetContents().ToArray(), roots)
+}
+
+// Lookups follow ids that change, and objects attached or detached after the first lookup.
+func TestEResourceGetObjectByIDFollowsTheModel(t *testing.T) {
+	m := newIDModel(3)
+	first := m.resource.GetContents().Get(0).(EObject)
+	require.Same(t, first, m.resource.GetEObject("id0"))
+
+	first.ESet(m.id, "renamed")
+	assert.Same(t, first, m.resource.GetEObject("renamed"))
+	assert.Nil(t, m.resource.GetEObject("id0"))
+
+	added := m.add("added")
+	assert.Same(t, added, m.resource.GetEObject("added"))
+	m.resource.GetContents().Remove(added)
+	assert.Nil(t, m.resource.GetEObject("added"))
+	assert.Nil(t, m.resource.GetEObject("unknown"))
+}
+
+// Concurrent first lookups build one index.
+func TestEResourceGetObjectByIDConcurrent(t *testing.T) {
+	m := newIDModel(100)
+	var group sync.WaitGroup
+	for i := range 8 {
+		group.Add(1)
+		go func() {
+			defer group.Done()
+			id := fmt.Sprintf("id%d", i*10)
+			assert.Equal(t, id, m.resource.GetEObject(id).EGet(m.id))
+		}()
+	}
+	group.Wait()
+}
+
+// A tree whose classes declare no id attribute is scanned once: a document referring by name
+// misses on every lookup, and rescanning for each made resolving it quadratic. An object with an
+// id attached later is still found, and so is its new id after a rename.
+func TestEResourceGetObjectByIDScansAnIDlessTreeOnce(t *testing.T) {
+	m := newIDModel(0)
+	f := GetFactory()
+	named := f.CreateEClass()
+	named.SetName("Named")
+	name := f.CreateEAttribute()
+	name.SetName("name")
+	name.SetEType(GetPackage().GetEString())
+	named.GetEStructuralFeatures().Add(name)
+	m.pkg.GetEClassifiers().Add(named)
+	for i := range 3 {
+		o := m.pkg.GetEFactoryInstance().Create(named)
+		o.ESet(name, fmt.Sprintf("n%d", i))
+		m.resource.GetContents().Add(o)
+	}
+	resource := m.resource.(*EResourceImpl)
+
+	assert.Nil(t, m.resource.GetEObject("n1"))
+	assert.True(t, resource.idless, "a scan meeting no id attribute marks the tree")
+	scanned := reflect.ValueOf(resource.idIndex).Pointer()
+	assert.Nil(t, m.resource.GetEObject("n2"))
+	assert.Equal(t, scanned, reflect.ValueOf(resource.idIndex).Pointer(), "a miss did not rescan")
+
+	late := m.add("late")
+	assert.False(t, resource.idless, "attaching an object with an id attribute clears the mark")
+	assert.Same(t, late, m.resource.GetEObject("late"))
+	late.ESet(m.id, "renamed")
+	assert.Same(t, late, m.resource.GetEObject("renamed"))
+}
+
+// While loading, an object attached before its id is set is found by its id: the index, filled
+// as the objects are attached, missed it until the end of the load, and a decoder attaching an
+// object before setting its id attribute left the references to it unresolved (audit D07). Once
+// rescanned, a miss does not rescan again until an object without id is attached.
+func TestEResourceGetObjectByIDWhileLoadingIDSetAfterAttach(t *testing.T) {
+	m := newIDModel(1)
+	resource := m.resource.(*EResourceImpl)
+	resource.SetLoading(true)
+	require.NotNil(t, m.resource.GetEObject("id0"), "the first lookup builds the index")
+
+	late := m.pkg.GetEFactoryInstance().Create(m.item)
+	m.resource.GetContents().Add(late)
+	late.ESet(m.id, "late")
+	assert.Same(t, late, m.resource.GetEObject("late"))
+
+	scanned := reflect.ValueOf(resource.idIndex).Pointer()
+	assert.Nil(t, m.resource.GetEObject("forward"))
+	assert.Equal(t, scanned, reflect.ValueOf(resource.idIndex).Pointer(), "a miss did not rescan")
+	m.add("indexed")
+	assert.Nil(t, m.resource.GetEObject("forward"))
+	assert.Equal(t, scanned, reflect.ValueOf(resource.idIndex).Pointer(), "an object attached with its id is indexed")
+	resource.SetLoading(false)
+}
+
+func TestEResourceImpl_GetEObject_Fragments(t *testing.T) {
+	r := NewEResourceImpl()
+	r.SetURI(NewURI("file:///a.xml"))
+	ePackage := GetFactory().CreateEPackage()
+	r.GetContents().Add(ePackage)
+	assert.NotPanics(t, func() { assert.Nil(t, r.GetEObject("?")) })
+	assert.Equal(t, ePackage, r.GetEObject("/"))
+	assert.Equal(t, ePackage, r.GetEObject("/0"))
+	// a root segment which is not an index designates no object
+	assert.Nil(t, r.GetEObject("/abc"))
+}
+
+func TestEResourceImpl_NoURI(t *testing.T) {
+	r := NewEResourceImpl()
+	require.NotPanics(t, func() { r.LoadWithReader(strings.NewReader("x"), nil) })
+	assert.Equal(t, 1, r.GetErrors().Size())
+	var w strings.Builder
+	require.NotPanics(t, func() { r.SaveWithWriter(&w, nil) })
+	assert.Equal(t, 1, r.GetErrors().Size())
+}
+
+// the fragments of annotations and of named elements with escaped characters designate them back
+func TestFragmentSegments_RoundTrip(t *testing.T) {
+	f := GetFactory()
+	ePackage := f.CreateEPackage()
+	ePackage.SetName("p")
+	eClass := f.CreateEClass()
+	eClass.SetName("my class")
+	ePackage.GetEClassifiers().Add(eClass)
+	eAnnotation := f.CreateEAnnotation()
+	eAnnotation.SetSource("http://x")
+	ePackage.GetEAnnotations().Add(eAnnotation)
+	eSecondAnnotation := f.CreateEAnnotation()
+	eSecondAnnotation.SetSource("http://x")
+	ePackage.GetEAnnotations().Add(eSecondAnnotation)
+	eResource := NewEResourceImpl()
+	eResource.SetURI(NewURI("file:///p.ecore"))
+	eResource.GetContents().Add(ePackage)
+
+	for _, eObject := range []EObject{eClass, eAnnotation, eSecondAnnotation} {
+		fragment := eResource.GetURIFragment(eObject)
+		require.NotPanics(t, func() {
+			assert.Equal(t, eObject, eResource.GetEObject(fragment), fragment)
+		})
+	}
+}
+
+// newLibrarySimplePackage is the package of testdata/library.simple.ecore in
+// soft.go/codec/xml.
+func newLibrarySimplePackage() EPackage {
+	ePackage := newTestPackage("library", "http:///org/eclipse/emf/examples/library/library.simple.ecore/1.0.0", "lib")
+	eLibrary := newTestClass(ePackage, "Library")
+	eBook := newTestClass(ePackage, "Book")
+	newTestAttribute(eLibrary, "owner", GetPackage().GetEString())
+	newTestAttribute(eLibrary, "location", GetPackage().GetEString())
+	newTestReference(eLibrary, "books", eBook, true, true, true)
+	newTestAttribute(eBook, "name", GetPackage().GetEString())
+	newTestAttribute(eBook, "isbn", GetPackage().GetEInt())
+	return ePackage
 }

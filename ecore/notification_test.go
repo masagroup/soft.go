@@ -204,3 +204,12 @@ func newFeatureIDClass(t *testing.T, feature EStructuralFeature, featureID int) 
 	mockClass.EXPECT().GetFeatureID(feature).Return(featureID)
 	return mockClass
 }
+
+// a REMOVE before the removals of a REMOVE_MANY keeps all their positions
+func TestNotification_MergeRemoveBeforeRemoveMany(t *testing.T) {
+	o := NewMockEObject(t)
+	n := NewNotificationByFeatureID(o, REMOVE_MANY, 1, []any{"b", "c"}, []any{5, 6}, NO_INDEX)
+	assert.True(t, n.Merge(NewNotificationByFeatureID(o, REMOVE, 1, "a", nil, 0)))
+	assert.Equal(t, []any{"a", "b", "c"}, n.GetOldValue())
+	assert.Equal(t, []any{0, 5, 6}, n.GetNewValue())
+}

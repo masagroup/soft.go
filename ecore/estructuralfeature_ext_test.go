@@ -10,10 +10,12 @@
 package ecore
 
 import (
+	"sync"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
+	"github.com/stretchr/testify/require"
 )
 
 func TestEStructuralFeatureExtGetDefaultValue(t *testing.T) {
@@ -84,4 +86,38 @@ func TestEStructuralFeatureExtSetDefaultValue(t *testing.T) {
 		o.SetDefaultValue(mockDefaultValue)
 		mock.AssertExpectationsForObjects(t, mockType, mockDefaultValue, mockPackage, mockFactory)
 	}
+}
+
+// an invalid default literal gives the default value of the data type, at each read
+func TestEStructuralFeatureExt_InvalidDefaultLiteral(t *testing.T) {
+	m := newFeaturesRegressionsModel()
+	count := GetFactory().CreateEAttribute()
+	count.SetName("count")
+	count.SetEType(m.eInt)
+	count.SetDefaultValueLiteral("1.5")
+	m.eClass.GetEStructuralFeatures().Add(count)
+	o := m.ePackage.GetEFactoryInstance().Create(m.eClass)
+	require.NotPanics(t, func() { assert.Equal(t, 0, o.EGet(count)) })
+	count.SetDefaultValueLiteral("7")
+	assert.Equal(t, 7, o.EGet(count))
+}
+
+// the default value is read by concurrent goroutines (checked with -race)
+func TestEStructuralFeatureExt_ConcurrentDefaultValue(t *testing.T) {
+	m := newFeaturesRegressionsModel()
+	count := GetFactory().CreateEAttribute()
+	count.SetName("count")
+	count.SetEType(GetPackage().GetEInt())
+	count.SetDefaultValueLiteral("7")
+	m.eClass.GetEStructuralFeatures().Add(count)
+	o := m.ePackage.GetEFactoryInstance().Create(m.eClass)
+	var wg sync.WaitGroup
+	for range 8 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			assert.Equal(t, 7, o.EGet(count))
+		}()
+	}
+	wg.Wait()
 }

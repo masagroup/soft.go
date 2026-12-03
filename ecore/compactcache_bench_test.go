@@ -1,5 +1,5 @@
 // *****************************************************************************
-// Copyright(c) 2026 MASA Group
+// Copyright(c) 2021 MASA Group
 //
 // This Source Code Form is subject to the terms of the Mozilla Public
 // License, v. 2.0. If a copy of the MPL was not distributed with this
@@ -14,10 +14,6 @@ import (
 	"runtime"
 	"testing"
 )
-
-// Benchmarks of the cache of a store object (CompactEStoreEObjectImpl): the first read of each
-// feature of an object caches its value (cacheIfAbsent), as EDynamicGet does, then the reads hit
-// the cache.
 
 // newCacheBenchClass returns a class of n attributes.
 func newCacheBenchClass(n int) EClass {

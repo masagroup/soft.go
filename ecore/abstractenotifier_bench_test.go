@@ -14,15 +14,6 @@ import (
 	"testing"
 )
 
-type benchNotifyAdapter struct {
-	AbstractEAdapter
-	count int
-}
-
-func (a *benchNotifyAdapter) NotifyChanged(notification ENotification) {
-	a.count++
-}
-
 // BenchmarkENotify sets an attribute of an object with a few adapters: a notification each
 func BenchmarkENotify(b *testing.B) {
 	eClass := GetFactory().CreateEClass()

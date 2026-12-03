@@ -380,26 +380,6 @@ func TestBasicNotifyingList_NotificationRequiredCreatesNoAdapters(t *testing.T) 
 	mock.AssertExpectationsForObjects(t, mockAdapter)
 }
 
-// BenchmarkBasicNotifyingList_WriteWithoutAdapters writes a list then an attribute of a new object
-// without adapters: neither requires a notification.
-func BenchmarkBasicNotifyingList_WriteWithoutAdapters(b *testing.B) {
-	c := GetFactory().CreateEClass()
-	many := GetFactory().CreateEAttribute()
-	many.SetUpperBound(-1)
-	many.SetEType(GetPackage().GetEInt())
-	single := GetFactory().CreateEAttribute()
-	single.SetEType(GetPackage().GetEInt())
-	c.GetEStructuralFeatures().AddAll(NewImmutableEList([]any{many, single}))
-	b.ReportAllocs()
-	for b.Loop() {
-		o := NewDynamicEObjectImpl()
-		o.SetEClass(c)
-		o.EGet(many).(EList).Add(1)
-		o.ESet(single, 1000)
-		o.ESet(single, 1001)
-	}
-}
-
 // The values of a list may be of an uncomparable type, as EByteArray ([]byte): they are compared
 // by value, the lists panicked comparing them with == (audit B04).
 func TestBasicENotifyingList_UncomparableValues(t *testing.T) {
@@ -429,4 +409,21 @@ func TestBasicENotifyingList_UncomparableValues(t *testing.T) {
 	assert.NotPanics(t, func() {
 		assert.Equal(t, 1, immutable.IndexOf([]byte{2}))
 	})
+}
+
+func TestBasicENotifyingList_Unsettable(t *testing.T) {
+	l := NewBasicENotifyingList()
+	assert.False(t, l.IsSet())
+	l.Add(1)
+	assert.True(t, l.IsSet())
+	l.Unset()
+	assert.False(t, l.IsSet())
+	assert.True(t, l.Empty())
+
+	l.unsettable = true
+	assert.False(t, l.IsSet())
+	l.Clear()
+	assert.True(t, l.IsSet())
+	l.Unset()
+	assert.False(t, l.IsSet())
 }

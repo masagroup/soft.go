@@ -2,12 +2,34 @@ package sqlite
 
 import (
 	"context"
+	"fmt"
 	"path/filepath"
 	"testing"
 
 	"github.com/masagroup/soft.go/ecore"
 	"github.com/stretchr/testify/require"
 )
+
+// BenchmarkSQLStore_Append appends n elements one by one to an empty list of the store, as
+// EStoreList.PerformAdd does, and waits for them to be written.
+func BenchmarkSQLStore_Append(b *testing.B) {
+	s, _, book, eFeature := newDataListTestStore(b, nil)
+	defer s.Close()
+	for _, n := range []int{5000} {
+		b.Run(fmt.Sprintf("n=%d", n), func(b *testing.B) {
+			for range b.N {
+				b.StopTimer()
+				s.Clear(book, eFeature)
+				require.NoError(b, s.WaitOperations(context.Background(), nil))
+				b.StartTimer()
+				for i := range n {
+					s.Add(book, eFeature, i, "content")
+				}
+				require.NoError(b, s.WaitOperations(context.Background(), nil))
+			}
+		})
+	}
+}
 
 // BenchmarkSQLStore_Add measures fire-and-forget adds to a list of the store, waiting
 // for them to be written every 1,000 adds : the cost of an operation of the store

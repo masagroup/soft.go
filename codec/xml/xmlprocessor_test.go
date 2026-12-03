@@ -9,6 +9,7 @@ import (
 
 	"github.com/masagroup/soft.go/ecore"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 )
 
@@ -165,4 +166,11 @@ func TestXMLDocumentRootSchemaLocation(t *testing.T) {
 	root := decodeResource(t, eResource, document, options)
 	assert.Equal(t, "schemas/1.0/lib.xsd", root.EGet(m.schemaLocation).(ecore.EMap).GetValue("http://lib"))
 	assert.Equal(t, document, encodeResource(t, eResource, options))
+}
+
+func TestNewXmlProcessorWithOption(t *testing.T) {
+	mockOption := newMockXmlProcessorOption(t)
+	mockOption.EXPECT().apply(mock.AnythingOfType("*xml.Processor")).Once()
+	p := NewProcessor(mockOption)
+	require.NotNil(t, p)
 }

@@ -69,15 +69,27 @@ func (e *Encoder) EncodeObject(object ecore.EObject) (err error) {
 }
 
 func (e *Encoder) encodeTopObject(eObject ecore.EObject) {
+	e.w.tooDeep = false
 	e.w.beginObject()
 	e.encodeObject(eObject)
 	e.w.endObject()
+	if e.w.tooDeep {
+		// encoding/json refuses the document: it is reported instead of being written unreadable
+		// (audit G10)
+		e.errorFn(ecore.NewEDiagnosticImpl(
+			fmt.Sprintf("The model is nested deeper than the %d JSON objects and arrays a decoder reads", maxDepth),
+			e.location(), 0, 0))
+	}
 	if err := e.w.flush(); err != nil {
 		e.errorFn(ecore.NewEDiagnosticImpl(err.Error(), e.location(), 0, 0))
 	}
 }
 
 func (e *Encoder) encodeObject(eObject ecore.EObject) {
+	if e.w.tooDeep {
+		// the document is refused: the objects below are not walked
+		return
+	}
 	eClass := eObject.EClass()
 	// class
 	e.w.key("eClass")

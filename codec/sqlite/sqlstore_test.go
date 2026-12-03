@@ -1,12 +1,14 @@
 package sqlite
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -4309,4 +4311,32 @@ func TestSQLStore_Contains_NotAList(t *testing.T) {
 	require.Equal(t, -1, s.LastIndexOf(lendable, eFeature, 4))
 	require.Zero(t, logs.FilterMessage("panic").Len())
 	require.Equal(t, 3, logs.FilterMessage("error").FilterField(zap.Error(errors.New("feature copies is not a list"))).Len())
+}
+
+// a store whose creation fails leaves no goroutine: the ants pool stayed (audit I12)
+func TestSQLStore_FailedNewStoreLeaksNothing(t *testing.T) {
+	dir := t.TempDir()
+	dbPath := filepath.Join(dir, "library.store.sqlite")
+	require.NoError(t, copyFile("testdata/library.store.sqlite", dbPath))
+	invalidPath := filepath.Join(dir, "invalid.sqlite")
+	require.NoError(t, os.WriteFile(invalidPath, bytes.Repeat([]byte("not a database"), 300), 0o600))
+	for name, test := range map[string]struct {
+		path    string
+		options map[string]any
+	}{
+		"version":        {dbPath, map[string]any{OPTION_CODEC_VERSION: 2}},
+		"memory version": {dbPath, map[string]any{OPTION_CODEC_VERSION: 2, OPTION_IN_MEMORY_DATABASE: true}},
+		"memory invalid": {invalidPath, map[string]any{OPTION_IN_MEMORY_DATABASE: true}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			runtime.GC()
+			before := runtime.NumGoroutine()
+			for range 20 {
+				s, err := NewStore(test.path, ecore.NewURI(""), nil, nil, test.options)
+				require.Error(t, err)
+				require.Nil(t, s)
+			}
+			assertGoroutines(t, before)
+		})
+	}
 }

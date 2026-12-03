@@ -562,16 +562,15 @@ func NewStore(
 					return nil, err
 				}
 
-				// create connection pool
+				// backup src db to dst db, on a connection of the pool
 				connDst, err := connPool.Take(context.Background())
 				if err != nil {
-					return nil, err
+					return nil, errors.Join(err, connPool.Close())
 				}
-				defer connPool.Put(connDst)
-
-				// backup src db to dst db
-				if err := backupDB(connDst, connSrc); err != nil {
-					return nil, err
+				err = backupDB(connDst, connSrc)
+				connPool.Put(connDst)
+				if err != nil {
+					return nil, errors.Join(err, connPool.Close())
 				}
 
 				return connPool, nil
@@ -708,6 +707,12 @@ func newSQLStore(
 
 	// ants promise pool
 	antsPool, _ := ants.NewPool(math.MaxInt32, ants.WithExpiryDuration(5*time.Second), ants.WithLogger(&zapLogger{logger.Named("ants")}))
+	defer func() {
+		// its purge goroutines stay until it is released
+		if err != nil {
+			antsPool.Release()
+		}
+	}()
 	promisePool := newAntsPromisePool(antsPool)
 
 	// create sql base

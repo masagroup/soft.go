@@ -891,7 +891,8 @@ func TestXMLEncoder_EncodeObjectOutsideResource(t *testing.T) {
 	assert.Equal(t, loaded, loaded.EGet(m.any))
 }
 
-// a data type feature of a document root is a root element of simple type, whatever its kind: it
+// a data type feature of a document root is a root element of simple type, whatever its kind but
+// attribute: it
 // was written as an attribute of the nameless element of the document root (audit F17)
 func TestXMLEncoder_DocumentRootOfSimpleType(t *testing.T) {
 	m := newDocumentRootModel()
@@ -1050,4 +1051,55 @@ func TestXMLSchemaLocationOptionPackagesNoNamespace(t *testing.T) {
 	assert.Equal(t, `<?xml version="1.0" encoding="UTF-8"?>
 <library xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="schemas/lib.ecore" name="l"/>
 `, encodeResource(t, eResource, options))
+}
+
+// newDocumentRootAttribute adds to the document root of m a string attribute with the extended
+// metadata details
+func newDocumentRootAttribute(m *documentRootModel, name string, details map[string]string) ecore.EAttribute {
+	f := ecore.GetFactory()
+	eAttribute := f.CreateEAttribute()
+	eAttribute.SetName(name)
+	eAttribute.SetEType(ecore.GetPackage().GetEString())
+	eAnnotation := f.CreateEAnnotation()
+	eAnnotation.SetSource(annotationURI)
+	for key, value := range details {
+		eAnnotation.GetDetails().Put(key, value)
+	}
+	eAttribute.GetEAnnotations().Add(eAnnotation)
+	m.documentRoot.GetEStructuralFeatures().Add(eAttribute)
+	return eAttribute
+}
+
+// a document root without root element writes nothing, not even the namespaces of its prefix map,
+// which followed the header (audit F17)
+func TestXMLEncoder_EmptyDocumentRootWritesNothing(t *testing.T) {
+	m := newDocumentRootModel()
+	options := map[string]any{OPTION_EXTENDED_META_DATA: NewExtendedMetaData()}
+	root := m.ePackage.GetEFactoryInstance().Create(m.documentRoot)
+	root.EGet(m.prefixMap).(ecore.EMap).Put("foo", "http://foo")
+	eResource := m.newResourceSet().CreateResource(ecore.NewURI("empty.xml"))
+	eResource.GetContents().Add(root)
+	var buffer bytes.Buffer
+	NewEncoder(eResource, &buffer, options).EncodeResource()
+	assert.Contains(t, diagnosticError(eResource.GetErrors()), "no root element")
+	assert.Empty(t, buffer.String())
+}
+
+// a feature set to nil and a kind="attribute" feature of a document root are no root element: a
+// nil value writes nothing, and a global attribute is no element (audit F17)
+func TestXMLEncoder_DocumentRootWithoutElementValue(t *testing.T) {
+	m := newDocumentRootModel()
+	title := newDocumentRootAttribute(m, "title", map[string]string{"name": "title", "namespace": "##targetNamespace"})
+	title.SetUnsettable(true)
+	lang := newDocumentRootAttribute(m, "lang", map[string]string{"name": "lang", "kind": "attribute", "namespace": "##targetNamespace"})
+	options := map[string]any{OPTION_EXTENDED_META_DATA: NewExtendedMetaData()}
+	root := m.ePackage.GetEFactoryInstance().Create(m.documentRoot)
+	root.ESet(title, nil)
+	root.ESet(lang, "fr")
+	eResource := m.newResourceSet().CreateResource(ecore.NewURI("nil.xml"))
+	eResource.GetContents().Add(root)
+	var buffer bytes.Buffer
+	NewEncoder(eResource, &buffer, options).EncodeResource()
+	assert.Contains(t, diagnosticError(eResource.GetErrors()), "no root element")
+	assert.Empty(t, buffer.String())
 }

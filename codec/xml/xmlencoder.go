@@ -241,8 +241,10 @@ func (s *Encoder) encodeTopObject(eObject ecore.EObject) {
 		}
 	}
 
-	s.saveTopObject(eObject)
-	s.saveDocument()
+	// no document when the top object writes no element: its namespaces would follow the header
+	if s.saveTopObject(eObject) {
+		s.saveDocument()
+	}
 }
 
 // saveDocument declares the namespaces on the first element and writes the document
@@ -265,7 +267,8 @@ func (s *Encoder) saveHeader() {
 	}
 }
 
-func (s *Encoder) saveTopObject(eObject ecore.EObject) {
+// saveTopObject writes eObject as a top element and returns whether it wrote one
+func (s *Encoder) saveTopObject(eObject ecore.EObject) bool {
 	eClass := eObject.EClass()
 	if s.extendedMetaData == nil || s.extendedMetaData.GetDocumentRoot(eClass.GetEPackage()) != eClass {
 		var name string
@@ -281,11 +284,12 @@ func (s *Encoder) saveTopObject(eObject ecore.EObject) {
 		if !s.hasRootElement(eObject) {
 			// nothing to write: no document, where "/>" was written (audit F17)
 			s.error(ecore.NewEDiagnosticImpl("The document root of class "+eClass.GetName()+" holds no root element", s.location(), 0, 0))
-			return
+			return false
 		}
 		s.str.startElement("")
 		s.saveFeatures(eObject, false)
 	}
+	return true
 }
 
 // isDocumentRootFeature returns whether f is a feature of the document root of its package: a root
@@ -296,11 +300,13 @@ func (s *Encoder) isDocumentRootFeature(f ecore.EStructuralFeature) bool {
 }
 
 // hasRootElement returns whether the document root eObject has a feature to write as the root
-// element of the document.
+// element of the document: a feature to save, with a value (a nil single value writes nothing), that
+// is not a kind="attribute" feature, a global attribute of the schema.
 func (s *Encoder) hasRootElement(eObject ecore.EObject) bool {
 	for it := eObject.EClass().GetEAllStructuralFeatures().Iterator(); it.HasNext(); {
 		eFeature := it.Next().(ecore.EStructuralFeature)
-		if s.getSaveFeatureKind(eFeature) != xsfkTransient && s.shouldSaveFeature(eObject, eFeature) {
+		if s.getSaveFeatureKind(eFeature) != xsfkTransient && s.shouldSaveFeature(eObject, eFeature) &&
+			(eFeature.IsMany() || eObject.EGet(eFeature) != nil) && s.extendedMetaData.GetFeatureKind(eFeature) != "attribute" {
 			return true
 		}
 	}
@@ -890,7 +896,8 @@ func (s *Encoder) getSaveFeatureKind(f ecore.EStructuralFeature) xmlSaveFeatureK
 		}
 		// A data type feature of a document root is a root element of simple type, as the decoder
 		// reads it: the document root has no element to hold an attribute or a text (audit F17).
-		if !isMany && s.isDocumentRootFeature(f) {
+		// A kind="attribute" feature, a global attribute of the schema, is not one.
+		if !isMany && s.isDocumentRootFeature(f) && s.extendedMetaData.GetFeatureKind(f) != "attribute" {
 			return xsfkDataTypeElementSingle
 		}
 		// A kind="simple" attribute is the element text, not an attribute.

@@ -590,11 +590,16 @@ func (d *Decoder) decodeObjects(list ecore.EList, kind binaryFeatureKind) error 
 			}
 			objects[i-duplicateCount] = o
 		}
+		// the encoder writes the whole list: the values the opposites put in it are all in it. A
+		// list given twice for an object, or with other values, is refused (audit G04)
+		if duplicateCount != existingSize {
+			return fmt.Errorf("invalid list: %d of its %d values are not in the input", existingSize-duplicateCount, existingSize)
+		}
 
 		// as EMF's BinaryResourceImpl.loadEObjects: the new values are inserted at 0, before the
 		// values the opposite put in the list, which then move to their encoded positions. They were
-		// appended, and the list lost its encoded order. A value of the list that the encoded list
-		// does not hold (hostile input) stays after the others.
+		// appended, and the list lost its encoded order. A value given twice (hostile input) is added
+		// once: the positions past the end of the list are left.
 		newCount := size - duplicateCount
 		list.InsertAll(0, ecore.NewImmutableEList(objects[:newCount]))
 		for i := range duplicateCount {

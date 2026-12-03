@@ -11,6 +11,7 @@ package ecore
 
 import (
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
@@ -742,4 +743,250 @@ func TestEcoreUtils_DeleteRecursive_Root(t *testing.T) {
 
 	require.Equal(t, 0, eResource.GetContents().Size())
 	require.Nil(t, root.EResource())
+}
+
+func newCycleModel() *cycleModel {
+	f := GetFactory()
+	ePackage := f.CreateEPackage()
+	eFactory := f.CreateEFactory()
+	ePackage.SetEFactoryInstance(eFactory)
+	node := f.CreateEClass()
+	node.SetName("Node")
+	ePackage.GetEClassifiers().Add(node)
+	children := f.CreateEReference()
+	children.SetName("children")
+	children.SetContainment(true)
+	children.SetUpperBound(UNBOUNDED_MULTIPLICITY)
+	children.SetEType(node)
+	parent := f.CreateEReference()
+	parent.SetName("parent")
+	parent.SetEType(node)
+	children.SetEOpposite(parent)
+	parent.SetEOpposite(children)
+	node.GetEStructuralFeatures().AddAll(NewImmutableEList([]any{children, parent}))
+	return &cycleModel{factory: eFactory, node: node, children: children, parent: parent}
+}
+
+// within runs f and fails the test if it does not return within 5 s: the walks below used to
+// never end on a cycle
+func within(t *testing.T, f func()) {
+	t.Helper()
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		f()
+	}()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		require.FailNow(t, "no return after 5s")
+	}
+}
+
+// a containment cycle built through the containment lists (which EMF does not refuse either):
+// the walks up the containers end, as in EMF
+func TestContainmentCycle_Walks(t *testing.T) {
+	m := newCycleModel()
+	a, b, other := m.new(), m.new(), m.new()
+	m.add(a, b)
+	m.add(b, a)
+	require.Equal(t, b, a.EContainer())
+	require.Equal(t, a, b.EContainer())
+
+	within(t, func() {
+		assert.Nil(t, a.EResource())
+		assert.Nil(t, b.EResource())
+		assert.True(t, IsAncestor(a, b))
+		assert.True(t, IsAncestor(b, a))
+		assert.False(t, IsAncestor(other, a))
+		assert.PanicsWithValue(t, "there is a cycle in the containment hierarchy of the object", func() { GetRootContainer(a) })
+	})
+}
+
+// an object contained in itself
+func TestContainmentCycle_Self(t *testing.T) {
+	m := newCycleModel()
+	a, other := m.new(), m.new()
+	m.add(a, a)
+	require.Equal(t, a, a.EContainer())
+
+	within(t, func() {
+		assert.Nil(t, a.EResource())
+		assert.False(t, IsAncestor(other, a))
+		assert.PanicsWithValue(t, "there is a cycle in the containment hierarchy of the object", func() { GetRootContainer(a) })
+	})
+}
+
+// an object leading to a cycle it is not part of: the walks end too
+func TestContainmentCycle_LeadingTo(t *testing.T) {
+	m := newCycleModel()
+	a, b, c := m.new(), m.new(), m.new()
+	m.add(a, b)
+	m.add(b, a)
+	m.add(a, c)
+
+	within(t, func() {
+		assert.Nil(t, c.EResource())
+		assert.True(t, IsAncestor(a, c))
+		assert.False(t, IsAncestor(m.new(), c))
+	})
+}
+
+// a resource is found through the containers, as before
+func TestContainmentCycle_ResourceThroughContainers(t *testing.T) {
+	m := newCycleModel()
+	r := NewEResourceImpl()
+	a, b, c := m.new(), m.new(), m.new()
+	r.GetContents().Add(a)
+	m.add(a, b)
+	m.add(b, c)
+	assert.Equal(t, r, c.EResource())
+	assert.Equal(t, a, GetRootContainer(c))
+	assert.True(t, IsAncestor(a, c))
+	assert.False(t, IsAncestor(c, a))
+	assert.True(t, IsAncestor(nil, c))
+	assert.False(t, IsAncestor(a, nil))
+}
+
+// setting the container reference to an object the object contains is refused, as EMF's
+// container setting delegate does
+func TestContainmentCycle_ContainerSetter(t *testing.T) {
+	m := newCycleModel()
+	a, b, c := m.new(), m.new(), m.new()
+	m.add(a, b)
+	m.add(b, c)
+
+	assert.PanicsWithValue(t, "recursive containment not allowed: the new container is contained by the object", func() { a.ESet(m.parent, c) })
+	assert.PanicsWithValue(t, "recursive containment not allowed: the new container is contained by the object", func() { a.ESet(m.parent, a) })
+	assert.Nil(t, a.EContainer())
+	assert.Equal(t, b, c.EContainer())
+
+	// a legal move is still done
+	d := m.new()
+	c.ESet(m.parent, d)
+	assert.Equal(t, d, c.EContainer())
+	assert.True(t, d.EGet(m.children).(EList).Contains(c))
+	assert.False(t, b.EGet(m.children).(EList).Contains(c))
+}
+
+func TestGetURINoResource(t *testing.T) {
+	mm := createDynamicMetaModel()
+	m := instanciateDynamicModel(mm)
+	assert.Equal(t, NewURI("#//"), GetURI(m.bookStoreObject))
+	assert.Equal(t, NewURI("#//@books.0"), GetURI(m.bookObject))
+}
+
+func TestGetURIResource(t *testing.T) {
+	mm := createDynamicMetaModel()
+	m := instanciateDynamicModel(mm)
+	r := NewEResourceImpl()
+	r.SetURI(NewURI("file:/a.test"))
+	c := r.GetContents()
+	c.Add(m.bookStoreObject)
+	assert.Equal(t, NewURI("file:/a.test#/"), GetURI(m.bookStoreObject))
+	assert.Equal(t, NewURI("file:/a.test#//@books.0"), GetURI(m.bookObject))
+}
+
+func TestGetEObjectFromRoot(t *testing.T) {
+	mm := createDynamicMetaModel()
+	m := instanciateDynamicModel(mm)
+	assert.Equal(t, m.bookObject, GetEObject(m.bookStoreObject, "@books.0"))
+}
+
+// a path segment designating no object gives no object
+func TestGetEObject_MissingSegment(t *testing.T) {
+	ePackage := GetFactory().CreateEPackage()
+	assert.NotPanics(t, func() { assert.Nil(t, GetEObject(ePackage, "@eClassifiers.5")) })
+}
+
+// proxies resolving to each other are left unresolved instead of recursing forever
+func TestResolveInResourceSet_ProxyCycle(t *testing.T) {
+	f := GetFactory()
+	rs := NewEResourceSetImpl()
+	ra := rs.CreateResource(NewURI("memory:/a"))
+	rb := rs.CreateResource(NewURI("memory:/b"))
+	proxyA := f.CreateEClass()
+	proxyA.(EObjectInternal).ESetProxyURI(NewURI("memory:/a#/"))
+	proxyB := f.CreateEClass()
+	proxyB.(EObjectInternal).ESetProxyURI(NewURI("memory:/b#/"))
+	// proxyA resolves to proxyB (root of a), which resolves to proxyA (root of b)
+	ra.GetContents().Add(proxyB)
+	rb.GetContents().Add(proxyA)
+	var resolved EObject
+	require.NotPanics(t, func() { resolved = ResolveInResourceSet(proxyA, rs) })
+	assert.Equal(t, proxyA, resolved)
+}
+
+func TestCrossReferencedResourceSetResolves(t *testing.T) {
+	m := newCrossReferencedModel()
+	rs := m.newResourceSet(4, 3)
+	require.Equal(t, 12, m.countProxies(rs))
+	ResolveAllInResourceSet(rs)
+	require.Equal(t, 0, m.countProxies(rs))
+	for i := range 4 {
+		root := rs.GetResources().Get(i).(EResource).GetContents().Get(0).(EObject)
+		targetRoot := rs.GetResources().Get((i + 1) % 4).(EResource).GetContents().Get(0).(EObject)
+		for j := range 3 {
+			node := root.EGet(m.nodes).(EList).Get(j).(EObject)
+			require.Equal(t, targetRoot.EGet(m.nodes).(EList).Get(j), node.EGet(m.ref), "resource %d node %d", i, j)
+		}
+	}
+}
+
+// newDeletePackage is the package of testdata/delete.ecore in soft.go/codec/xml.
+func newDeletePackage() EPackage {
+	ePackage := newTestPackage("delete", "http:///org/eclipse/emf/examples/delete/delete.ecore/1.0.0", "delete")
+	eRoot := newTestClass(ePackage, "Root")
+	eA := newTestClass(ePackage, "A")
+	eB := newTestClass(ePackage, "B")
+	eO := newTestClass(ePackage, "O")
+	eC := newTestClass(ePackage, "C")
+	eString := GetPackage().GetEString()
+	newTestReference(eRoot, "a", eA, true, true, false)
+	newTestReference(eRoot, "b", eB, true, false, true)
+	newTestReference(eRoot, "o", eO, true, true, false)
+	newTestReference(eRoot, "c", eC, true, true, false)
+	newTestAttribute(eA, "name", eString)
+	newTestReference(eA, "b", eB, false, true, false)
+	newTestAttribute(eB, "name", eString)
+	newTestAttribute(eO, "name", eString)
+	newTestReference(eO, "a", eA, true, false, true)
+	newTestAttribute(eC, "name", eString)
+	newTestReference(eC, "m", eC, false, false, true)
+	return ePackage
+}
+
+// newDeleteResource is the resource of testdata/delete.xmi in soft.go/codec/xml.
+func newDeleteResource(ePackage EPackage) EResource {
+	root := newTestObject(ePackage, "Root", "")
+	as := []EObject{}
+	for _, n := range []string{"1", "2", "3"} {
+		a := newTestObject(ePackage, "A", "a"+n)
+		b := newTestObject(ePackage, "B", "b"+n)
+		a.ESet(a.EClass().GetEStructuralFeatureFromName("b"), b)
+		addTestValue(root, "a", a)
+		as = append(as, a)
+	}
+	for _, a := range as {
+		addTestValue(root, "b", a.EGet(a.EClass().GetEStructuralFeatureFromName("b")).(EObject))
+	}
+	o1 := newTestObject(ePackage, "O", "o1")
+	addTestValue(o1, "a", as[0])
+	addTestValue(o1, "a", as[1])
+	addTestValue(root, "o", o1)
+	c1 := newTestObject(ePackage, "C", "c1")
+	c2 := newTestObject(ePackage, "C", "c2")
+	c3 := newTestObject(ePackage, "C", "c3")
+	cM := c1.EClass().GetEStructuralFeatureFromName("m")
+	c2.ESet(cM, c1)
+	c3.ESet(cM, c1)
+	addTestValue(root, "c", c1)
+	addTestValue(root, "c", c2)
+	addTestValue(root, "c", c3)
+
+	eResourceSet := NewEResourceSetImpl()
+	eResourceSet.GetPackageRegistry().RegisterPackage(ePackage)
+	eResource := eResourceSet.CreateResource(NewURI("memory://delete.xmi"))
+	eResource.GetContents().Add(root)
+	return eResource
 }

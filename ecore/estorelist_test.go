@@ -10,8 +10,11 @@
 package ecore
 
 import (
+	"fmt"
 	"reflect"
 	"slices"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"unsafe"
 
@@ -1308,4 +1311,371 @@ func TestEStoreList_Sizes(t *testing.T) {
 	}
 	assert.Equal(t, uintptr(112), unsafe.Sizeof(EStoreList{}))
 	assert.Equal(t, uintptr(48), unsafe.Sizeof(eStoreListState{}))
+}
+
+func TestEStoreList_Unsettable(t *testing.T) {
+	m := newUnsetTestModel()
+	owner := NewDynamicEObjectImpl()
+	owner.SetEClass(m.c)
+
+	// without store: the list records its set state
+	l := NewEStoreList(owner, m.unsettableMany, nil)
+	assert.False(t, l.IsSet())
+	l.Clear()
+	assert.True(t, l.IsSet())
+	l.Unset()
+	assert.False(t, l.IsSet())
+
+	// with store: the store tells, and unset unsets the feature in the store
+	mockStore := NewMockEStore(t)
+	mockStore.EXPECT().Size(owner, m.unsettableMany).Return(0).Once()
+	l = NewEStoreList(owner, m.unsettableMany, mockStore)
+	mockStore.EXPECT().IsSet(owner, m.unsettableMany).Return(true).Once()
+	assert.True(t, l.IsSet())
+	mockStore.EXPECT().ToArray(owner, m.unsettableMany).Return([]any{}).Once()
+	mockStore.EXPECT().Clear(owner, m.unsettableMany).Once()
+	mockStore.EXPECT().IsSet(owner, m.unsettableMany).Return(true).Once()
+	mockStore.EXPECT().UnSet(owner, m.unsettableMany).Once()
+	l.Unset()
+	mock.AssertExpectationsForObjects(t, mockStore)
+}
+
+func newLockFreeTestList(t *testing.T) *EStoreList {
+	attribute := GetFactory().CreateEAttribute()
+	attribute.SetName("values")
+	attribute.SetEType(GetPackage().GetEString())
+	attribute.SetUpperBound(-1)
+	attribute.SetUnique(false)
+	owner := newTestCompactEStoreEObject(nil)
+	list := NewEStoreList(owner, attribute, nil)
+	list.SetCache(true)
+	require.True(t, list.IsCache())
+	return list
+}
+
+// Readers read a list without lock while it is changed: each iteration sees a consistent state,
+// whose elements are distinct, and never fewer elements than a state seen before.
+func TestEStoreList_ConcurrentReadsDuringWrites(t *testing.T) {
+	list := newLockFreeTestList(t)
+	const count = 2000
+	var done atomic.Bool
+	var group sync.WaitGroup
+	for range 4 {
+		group.Go(func() {
+			seen := 0
+			for !done.Load() {
+				values := map[any]bool{}
+				for v := range list.All() {
+					if values[v] {
+						t.Errorf("%v seen twice", v)
+						return
+					}
+					values[v] = true
+				}
+				if len(values) < seen {
+					t.Errorf("%d elements, %d before", len(values), seen)
+					return
+				}
+				seen = len(values)
+				if size := list.Size(); size > 0 {
+					if v := list.Get(size - 1); v == nil {
+						t.Error("nil element")
+						return
+					}
+					if index := list.IndexOf("v0"); index < 0 {
+						t.Error("v0 not found")
+						return
+					}
+				}
+			}
+		})
+	}
+	for i := range count {
+		list.Add(fmt.Sprintf("v%d", i))
+		switch i % 100 {
+		case 50:
+			list.Move(0, i)
+			list.Move(i, 0)
+		case 75:
+			list.Set(i, list.Get(i))
+		}
+	}
+	done.Store(true)
+	group.Wait()
+	require.Equal(t, count, list.Size())
+	for i, v := range list.ToArray() {
+		require.Equal(t, fmt.Sprintf("v%d", i), v)
+	}
+}
+
+// An element is appended past the length of the published cache, without copying it; the other
+// changes copy it, so that an append never writes an element a reader of an older state reads.
+func TestEStoreList_AppendWithoutCopy(t *testing.T) {
+	list := newLockFreeTestList(t)
+	for i := range 100 {
+		list.Add(i)
+	}
+	before := list.state.Load()
+	list.Add(100)
+	after := list.state.Load()
+	require.Len(t, before.data, 100)
+	require.Len(t, after.data, 101)
+	if cap(before.data) > 100 {
+		// same array
+		assert.Same(t, &before.data[0], &after.data[0])
+	}
+
+	// a removal copies: the next append does not write the element of index 100 of after
+	list.RemoveAt(100)
+	list.Add(-1)
+	assert.Equal(t, 100, after.data[100])
+	assert.Equal(t, -1, list.Get(100))
+
+	// appends cost amortized O(1): a state and, from time to time, a larger array
+	allocs := testing.AllocsPerRun(1000, func() {
+		list.Add(0)
+	})
+	assert.LessOrEqual(t, allocs, 2.0)
+}
+
+// The goroutine holding the lock of a list reads it.
+func TestEStoreList_ReadsWhileLocked(t *testing.T) {
+	list := newLockFreeTestList(t)
+	list.Add("a")
+	list.Add("b")
+	list.Lock()
+	runWithin(t, func() {
+		assert.Equal(t, 2, list.Size())
+		assert.Equal(t, "b", list.Get(1))
+		assert.Equal(t, 1, list.IndexOf("b"))
+		assert.True(t, list.Contains("a"))
+		assert.Equal(t, []any{"a", "b"}, list.ToArray())
+		assert.Equal(t, []any{"a", "b"}, list.GetUnResolvedList().ToArray())
+		n := 0
+		for range list.All() {
+			n++
+		}
+		assert.Equal(t, 2, n)
+	})
+	list.Unlock()
+}
+
+func newSharedStoreList(t *testing.T, owner EObject, feature EStructuralFeature, shared *EStoreListSharedState) *EStoreList {
+	t.Helper()
+	list := &EStoreList{}
+	list.InitializeShared(owner, feature, shared)
+	list.SetInterfaces(list)
+	return list
+}
+
+func TestEStoreListSharedState_NilStore(t *testing.T) {
+	assert.Panics(t, func() { NewEStoreListSharedState(nil) })
+}
+
+// A list initialized with a shared state does not ask its store for its size when it is made,
+// asks it at each Size, and reads its elements from its store.
+func TestEStoreList_Shared_Read(t *testing.T) {
+	mockOwner := NewMockEObject(t)
+	mockFeature := NewMockEStructuralFeature(t)
+	mockStore := NewMockEStore(t)
+	mockFeature.EXPECT().IsUnique().Return(true).Once()
+	shared := NewEStoreListSharedState(mockStore)
+	list := newSharedStoreList(t, mockOwner, mockFeature, shared)
+	mock.AssertExpectationsForObjects(t, mockOwner, mockFeature, mockStore)
+
+	assert.Same(t, mockStore, list.GetEStore())
+	assert.False(t, list.IsCache())
+
+	mockStore.EXPECT().Size(mockOwner, mockFeature).Return(2) // Size, Empty and the index check of Get
+	assert.Equal(t, 2, list.Size())
+	assert.False(t, list.Empty())
+
+	mockStore.EXPECT().Get(mockOwner, mockFeature, 1).Return("b").Once()
+	assert.Equal(t, "b", list.Get(1))
+
+	mockStore.EXPECT().ToArray(mockOwner, mockFeature).Return([]any{"a", "b"}).Once()
+	assert.Equal(t, []any{"a", "b"}, list.ToArray())
+	mock.AssertExpectationsForObjects(t, mockOwner, mockFeature, mockStore)
+}
+
+// The first change of a list sharing a state gives it a state of its own, with the size its
+// store gives: the other lists sharing the state, and the state, are unchanged.
+func TestEStoreList_Shared_AddOwnState(t *testing.T) {
+	mockOwner := NewMockEObject(t)
+	mockOther := NewMockEObject(t)
+	mockFeature := NewMockEStructuralFeature(t)
+	mockStore := NewMockEStore(t)
+	mockFeature.EXPECT().IsUnique().Return(false).Twice()
+	shared := NewEStoreListSharedState(mockStore)
+	list := newSharedStoreList(t, mockOwner, mockFeature, shared)
+	other := newSharedStoreList(t, mockOther, mockFeature, shared)
+
+	mockStore.EXPECT().Size(mockOwner, mockFeature).Return(3) // Add checks the size, then its state is made
+	mockStore.EXPECT().Add(mockOwner, mockFeature, 3, "d").Once()
+	mockOwner.EXPECT().EDeliver().Return(false).Once()
+	assert.True(t, list.Add("d"))
+	mock.AssertExpectationsForObjects(t, mockOwner, mockFeature, mockStore)
+
+	// its own state knows its size: no more store Size
+	assert.Equal(t, 4, list.Size())
+	assert.NotSame(t, &shared.state, list.state.Load())
+	assert.Equal(t, int32(-1), shared.state.size)
+
+	// the other list still shares the state
+	assert.Same(t, &shared.state, other.state.Load())
+	mockStore.EXPECT().Size(mockOther, mockFeature).Return(1).Once()
+	assert.Equal(t, 1, other.Size())
+	mock.AssertExpectationsForObjects(t, mockOther, mockFeature, mockStore)
+}
+
+// SetCache on a list sharing a state caches the elements of its store in a state of its own.
+func TestEStoreList_Shared_SetCache(t *testing.T) {
+	mockOwner := NewMockEObject(t)
+	mockFeature := NewMockEStructuralFeature(t)
+	mockStore := NewMockEStore(t)
+	mockFeature.EXPECT().IsUnique().Return(true).Once()
+	shared := NewEStoreListSharedState(mockStore)
+	list := newSharedStoreList(t, mockOwner, mockFeature, shared)
+
+	// no cache already: nothing to do
+	list.SetCache(false)
+	assert.Same(t, &shared.state, list.state.Load())
+
+	mockStore.EXPECT().Size(mockOwner, mockFeature).Return(2).Once()
+	mockStore.EXPECT().ToArray(mockOwner, mockFeature).Return([]any{"a", "b"}).Once()
+	list.SetCache(true)
+	assert.True(t, list.IsCache())
+	assert.Equal(t, 2, list.Size())
+	assert.Equal(t, "b", list.Get(1))
+	assert.Equal(t, int32(-1), shared.state.size)
+	mock.AssertExpectationsForObjects(t, mockOwner, mockFeature, mockStore)
+}
+
+// SetEStore on a list sharing a state gives it a state of its own, with the elements of the
+// former store when the new one is nil.
+func TestEStoreList_Shared_SetEStoreNil(t *testing.T) {
+	mockOwner := NewMockEObject(t)
+	mockFeature := NewMockEStructuralFeature(t)
+	mockStore := NewMockEStore(t)
+	mockFeature.EXPECT().IsUnique().Return(true).Once()
+	shared := NewEStoreListSharedState(mockStore)
+	list := newSharedStoreList(t, mockOwner, mockFeature, shared)
+
+	mockStore.EXPECT().Size(mockOwner, mockFeature).Return(1).Once()
+	mockStore.EXPECT().ToArray(mockOwner, mockFeature).Return([]any{"a"}).Once()
+	list.SetEStore(nil)
+	require.Nil(t, list.GetEStore())
+	assert.Equal(t, 1, list.Size())
+	assert.Equal(t, "a", list.Get(0))
+	assert.Same(t, mockStore, shared.state.store)
+	mock.AssertExpectationsForObjects(t, mockOwner, mockFeature, mockStore)
+}
+
+// Remove, Clear and the loops on the size of IndexOf and Contains work on a list sharing a state.
+func TestEStoreList_Shared_RemoveClearIndexOf(t *testing.T) {
+	mockOwner := NewMockEObject(t)
+	mockFeature := NewMockEStructuralFeature(t)
+	mockStore := NewMockEStore(t)
+	mockFeature.EXPECT().IsUnique().Return(true).Once()
+	shared := NewEStoreListSharedState(mockStore)
+	list := newSharedStoreList(t, mockOwner, mockFeature, shared)
+
+	mockStore.EXPECT().IndexOf(mockOwner, mockFeature, "b").Return(1).Once()
+	assert.Equal(t, 1, list.IndexOf("b"))
+
+	mockStore.EXPECT().Size(mockOwner, mockFeature).Return(2) // RemoveAt checks the index, then its state is made
+	mockStore.EXPECT().Remove(mockOwner, mockFeature, 0, true).Return("a").Once()
+	mockOwner.EXPECT().EDeliver().Return(false).Once()
+	assert.Equal(t, "a", list.RemoveAt(0))
+	assert.Equal(t, 1, list.Size())
+
+	mockStore.EXPECT().ToArray(mockOwner, mockFeature).Return([]any{"b"}).Once()
+	mockStore.EXPECT().Clear(mockOwner, mockFeature).Once()
+	mockOwner.EXPECT().EDeliver().Return(false).Once()
+	list.Clear()
+	assert.Equal(t, 0, list.Size())
+	assert.True(t, list.Empty())
+	mock.AssertExpectationsForObjects(t, mockOwner, mockFeature, mockStore)
+}
+
+func newReadBenchList(m *readBenchModel, size int) (EList, []EObject) {
+	owner := newTestCompactEStoreEObject(nil)
+	owner.SetEClass(m.class)
+	list := owner.EGet(m.refs).(EList)
+	targets := make([]EObject, size)
+	for i := range targets {
+		target := newTestCompactEStoreEObject(nil)
+		target.SetEClass(m.class)
+		targets[i] = target
+		list.Add(target)
+	}
+	return list, targets
+}
+
+func BenchmarkReadLocks_EStoreListGet(b *testing.B) {
+	m := newReadBenchModel()
+	list, _ := newReadBenchList(m, 100)
+	var sink int
+	runSerialAndParallel(b, func() {
+		for i := 0; i < list.Size(); i++ {
+			if list.Get(i) != nil {
+				sink++
+			}
+		}
+	})
+	_ = sink
+}
+
+func BenchmarkReadLocks_EStoreListAll(b *testing.B) {
+	m := newReadBenchModel()
+	list, targets := newReadBenchList(m, 100)
+	last := targets[len(targets)-1]
+	var sink int
+	runSerialAndParallel(b, func() {
+		for v := range list.All() {
+			if v != nil {
+				sink++
+			}
+		}
+		sink += list.IndexOf(last)
+	})
+	_ = sink
+}
+
+// Appends to a list: the cost per element must not grow with the size of the list.
+func BenchmarkReadLocks_EStoreListAdd(b *testing.B) {
+	m := newReadBenchModel()
+	attribute := GetFactory().CreateEAttribute()
+	attribute.SetName("values")
+	attribute.SetEType(GetPackage().GetEString())
+	attribute.SetUpperBound(-1)
+	attribute.SetUnique(false)
+	m.class.GetEStructuralFeatures().Add(attribute)
+	for _, size := range []int{100, 10000} {
+		b.Run(fmt.Sprint(size), func(b *testing.B) {
+			for b.Loop() {
+				list := NewEStoreList(newTestCompactEStoreEObject(nil), attribute, nil)
+				list.SetCache(true)
+				for range size {
+					list.Add("v")
+				}
+			}
+		})
+	}
+}
+
+// the store gets the elements of AddAll, not the collection of the caller, which may change
+// before an asynchronous store writes them
+func TestEStoreList_AddAllCopiesTheCollection(t *testing.T) {
+	eFactory, eClass, _, names := newStoreObjectsModel()
+	owner := eFactory.Create(eClass)
+	store := NewMockEStore(t)
+	store.EXPECT().Size(owner, names).Return(0).Once()
+	var received Collection
+	store.EXPECT().AddAll(owner, names, 0, mock.Anything).Run(func(_ EObject, _ EStructuralFeature, _ int, c Collection) { received = c }).Once()
+	l := NewEStoreList(owner, names, store)
+	source := NewBasicEList([]any{"a", "b"})
+	l.AddAll(source)
+	source.Clear()
+	assert.Equal(t, []any{"a", "b"}, received.ToArray())
 }

@@ -261,6 +261,15 @@ func TestBasicEListAddUnique(t *testing.T) {
 	assert.False(t, arr.Add(2))
 }
 
+// AddUnique appends without the duplicate check Add makes on a unique list.
+func TestBasicEListAddUniqueAfterAdd(t *testing.T) {
+	l := NewUniqueBasicEList(nil)
+	l.Add(1)
+	assert.False(t, l.Add(1))
+	l.AddUnique(2)
+	assert.Equal(t, []any{1, 2}, l.ToArray())
+}
+
 func TestBasicEListInsertUnique(t *testing.T) {
 	arr := NewUniqueBasicEList([]any{3, 5, 7})
 	assert.Equal(t, arr.Insert(1, 2), true)

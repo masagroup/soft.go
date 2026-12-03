@@ -545,3 +545,51 @@ func TestEClassExt_FeatureChangesInvalidateCaches(t *testing.T) {
 		assert.Nil(t, class.GetEStructuralFeatureFromName("attr"), class.GetName())
 	}
 }
+
+// The lists of new metamodel elements are read concurrently: they exist from the construction of
+// the elements, none is created by a reader.
+func TestMetamodelListsConcurrentReadsOfNewElements(t *testing.T) {
+	factory := GetFactory()
+	for range 100 {
+		eClass := factory.CreateEClass()
+		eOperation := factory.CreateEOperation()
+		eEnum := factory.CreateEEnum()
+		ePackage := factory.CreateEPackage()
+		var group sync.WaitGroup
+		for range 4 {
+			group.Go(func() {
+				if eClass.GetEStructuralFeatures() == nil || eClass.GetESuperTypes() == nil {
+					t.Error("a list of a class is missing")
+				}
+				if eOperation.GetEParameters() == nil || eEnum.GetELiterals() == nil || ePackage.GetEClassifiers() == nil {
+					t.Error("a list of an operation, an enum or a package is missing")
+				}
+			})
+		}
+		group.Wait()
+	}
+}
+
+func BenchmarkReadLocks_EClass(b *testing.B) {
+	m := newReadBenchModel()
+	class := m.class
+	var sink int
+	runSerialAndParallel(b, func() {
+		sink += class.GetEAllAttributes().Size()
+		sink += class.GetEAllReferences().Size()
+		sink += class.GetEAllContainments().Size()
+		sink += class.GetEAllCrossReferences().Size()
+		sink += class.GetEAllSuperTypes().Size()
+		sink += class.GetEAllOperations().Size()
+		sink += class.GetEContainmentFeatures().Size()
+		sink += class.GetECrossReferenceFeatures().Size()
+		sink += class.GetFeatureCount()
+		if class.GetEStructuralFeatureFromName("attribute3") != nil {
+			sink++
+		}
+		if class.GetOverride(m.operation) != nil {
+			sink++
+		}
+	})
+	_ = sink
+}

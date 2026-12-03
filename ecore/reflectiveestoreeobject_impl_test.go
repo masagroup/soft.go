@@ -160,3 +160,10 @@ func TestReflectiveEStoreEObjectImpl_ContainerConcurrentReaders(t *testing.T) {
 		group.Wait()
 	}
 }
+
+func BenchmarkReadLocks_ReflectiveEStoreEObjectEGet(b *testing.B) {
+	m := newReadBenchModel()
+	o := newTestReflectiveEStoreEObject(nil)
+	o.SetEClass(m.class)
+	benchmarkObjectEGet(b, m, o)
+}

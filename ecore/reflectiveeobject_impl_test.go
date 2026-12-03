@@ -14,6 +14,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
+	"github.com/stretchr/testify/require"
 )
 
 func TestReflectiveEObjectImpl_EClass(t *testing.T) {
@@ -660,4 +661,57 @@ func TestReflectiveEObjectImpl_EInvokeEObjectOperations(t *testing.T) {
 	assert.Equal(t, m.class, o.EInvokeFromID(EOBJECT__ECLASS, nil))
 	assert.Equal(t, "a", o.EInvokeFromID(EOBJECT__EGET_ESTRUCTURALFEATURE, NewImmutableEList([]any{m.attributes[0]})))
 	assert.Equal(t, false, o.EInvokeFromID(EOBJECT__EIS_PROXY, nil))
+}
+
+// an empty many feature is not set, even once its list was read
+func TestEmptyManyFeatureIsNotSet(t *testing.T) {
+	m := newFeaturesRegressionsModel()
+	reflective := NewReflectiveEObjectImpl()
+	reflective.SetEClass(m.eClass)
+	store := NewEStoreEObjectImpl(false)
+	store.SetEClass(m.eClass)
+	for name, o := range map[string]EObject{
+		"dynamic":    m.ePackage.GetEFactoryInstance().Create(m.eClass),
+		"reflective": reflective,
+		"store":      store,
+	} {
+		_ = o.EGet(m.items)
+		assert.False(t, o.EIsSet(m.items), name)
+		assert.True(t, Equals(o, m.ePackage.GetEFactoryInstance().Create(m.eClass)), name)
+		o.EGet(m.items).(EList).Add("a")
+		assert.True(t, o.EIsSet(m.items), name)
+	}
+}
+
+// the values of a reflective object follow the features of its new class
+func TestReflectiveEObjectImpl_SetEClassResizes(t *testing.T) {
+	f := GetFactory()
+	m := newFeaturesRegressionsModel()
+	big := f.CreateEClass()
+	big.SetName("Big")
+	m.ePackage.GetEClassifiers().Add(big)
+	big.GetESuperTypes().Add(m.eClass)
+	extra := f.CreateEAttribute()
+	extra.SetName("extra")
+	extra.SetEType(GetPackage().GetEString())
+	big.GetEStructuralFeatures().Add(extra)
+
+	o := NewReflectiveEObjectImpl()
+	o.SetEClass(m.eClass)
+	o.EGet(m.items).(EList).Add("a")
+	o.SetEClass(big)
+	require.NotPanics(t, func() { o.ESet(extra, "x") })
+	assert.Equal(t, "x", o.EGet(extra))
+	assert.Equal(t, []any{"a"}, o.EGet(m.items).(EList).ToArray())
+}
+
+func TestMultipleInheritance_ReflectiveObject(t *testing.T) {
+	m := newMultipleInheritanceModel(t)
+	o := NewReflectiveEObjectImpl()
+	o.SetEClass(m.c)
+	assert.Equal(t, m.c.GetFeatureID(m.fb), o.EFeatureID(m.fb))
+	o.ESet(m.fb, "b")
+	o.ESet(m.fa, "a")
+	assert.Equal(t, "b", o.EGet(m.fb))
+	assert.Equal(t, "a", o.EGet(m.fa))
 }

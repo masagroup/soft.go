@@ -430,3 +430,20 @@ func TestBasicENotifyingList_UncomparableValues(t *testing.T) {
 		assert.Equal(t, 1, immutable.IndexOf([]byte{2}))
 	})
 }
+
+func TestBasicENotifyingList_Unsettable(t *testing.T) {
+	l := NewBasicENotifyingList()
+	assert.False(t, l.IsSet())
+	l.Add(1)
+	assert.True(t, l.IsSet())
+	l.Unset()
+	assert.False(t, l.IsSet())
+	assert.True(t, l.Empty())
+
+	l.unsettable = true
+	assert.False(t, l.IsSet())
+	l.Clear()
+	assert.True(t, l.IsSet())
+	l.Unset()
+	assert.False(t, l.IsSet())
+}

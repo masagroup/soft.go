@@ -10,6 +10,7 @@
 package ecore
 
 import (
+	"sync"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -263,4 +264,26 @@ func TestCompactEObject_ECrossReferences_Inherited(t *testing.T) {
 	ResolveAll(ePackage)
 	assert.Equal(t, eTargetClass, eReference.EGetResolve(eTypeFeature, false))
 	assert.True(t, eReference.ECrossReferences().Contains(eTargetClass))
+}
+
+// the contents and the container of an object are read by concurrent goroutines (checked with -race)
+func TestCompactObjects_ConcurrentReads(t *testing.T) {
+	_, eClass, _, _ := newStoreObjectsModel()
+	reflective := NewReflectiveEObjectImpl()
+	reflective.SetEClass(eClass)
+	store := NewEStoreEObjectImpl(true)
+	store.SetEClass(eClass)
+	for _, o := range []EObject{reflective, store} {
+		var wg sync.WaitGroup
+		for range 8 {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				_ = o.EContents().Size()
+				_ = o.ECrossReferences().Size()
+				_ = o.EContainer()
+			}()
+		}
+		wg.Wait()
+	}
 }

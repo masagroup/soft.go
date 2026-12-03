@@ -221,3 +221,16 @@ func TestEPackageRegistryImpl_ConcurrentSupplier(t *testing.T) {
 		assert.Equal(t, int32(1), calls.Load())
 	}
 }
+
+// a supplied package is kept: the next lookups return the same package
+func TestEPackageRegistryImpl_SupplierCached(t *testing.T) {
+	r := NewEPackageRegistryImpl()
+	calls := 0
+	r.PutSupplier("http://p", func() EPackage {
+		calls++
+		return GetFactory().CreateEPackage()
+	})
+	first := r.GetPackage("http://p")
+	assert.Equal(t, first, r.GetPackage("http://p"))
+	assert.Equal(t, 1, calls)
+}

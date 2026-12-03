@@ -8,3 +8,82 @@
 // *****************************************************************************
 
 package ecore
+
+import (
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+)
+
+// A static feature that the generated ESetFromID or EUnsetFromID of a class does not handle, an
+// unchangeable feature such as the package of a classifier or the derived attributes of a class,
+// panics: it recursed between ESet and ESetFromID until the stack overflowed, a fatal error no
+// recover catches. A malformed XMI document setting such a feature crashed the process decoding it.
+func TestAbstractEObject_UnhandledStaticFeature(t *testing.T) {
+	ePackage := GetPackage()
+	for name, feature := range map[string]EStructuralFeature{
+		"ePackage":       ePackage.GetEClassifier_EPackage(),
+		"eAllAttributes": ePackage.GetEClass_EAllAttributes(),
+	} {
+		t.Run(name, func(t *testing.T) {
+			eClass := GetFactory().CreateEClass()
+			assert.PanicsWithValue(t, "The feature '"+feature.GetName()+"' cannot be set", func() {
+				eClass.ESet(feature, nil)
+			})
+			assert.PanicsWithValue(t, "The feature '"+feature.GetName()+"' cannot be unset", func() {
+				eClass.EUnset(feature)
+			})
+		})
+	}
+}
+
+func TestMultipleInheritance_DerivedFeatureID(t *testing.T) {
+	m := newMultipleInheritanceModel(t)
+	o := m.eFactory.Create(m.c).(EObjectInternal)
+	// the ID in a super type other than the first one is converted into the ID in C
+	assert.Equal(t, m.cLinksID, o.EDerivedFeatureID(m.b, m.bLinksID))
+	assert.Equal(t, m.c.GetFeatureID(m.fa), o.EDerivedFeatureID(m.a, m.a.GetFeatureID(m.fa)))
+	assert.Equal(t, m.cLinksID, o.EDerivedFeatureID(m.c, m.cLinksID))
+	// a class which is not a super type: unchanged
+	assert.Equal(t, 0, o.EDerivedFeatureID(m.item, 0))
+}
+
+func TestMultipleInheritance_ContainerWithOpposite(t *testing.T) {
+	m := newMultipleInheritanceModel(t)
+	o := m.eFactory.Create(m.c)
+	part := m.eFactory.Create(m.item)
+	o.EGet(m.parts).(EList).Add(part)
+	assert.Equal(t, o, part.EContainer())
+	assert.Equal(t, o, part.EGet(m.whole))
+
+	// moving the part removes it from the containment of its container, through the opposite of
+	// its container feature: the ID of parts in C is not its ID in B
+	other := m.eFactory.Create(m.c)
+	other.EGet(m.parts).(EList).Add(part)
+	assert.Equal(t, other, part.EContainer())
+	assert.False(t, o.EGet(m.parts).(EList).Contains(part))
+	assert.True(t, other.EGet(m.parts).(EList).Contains(part))
+
+	// from the side of the part
+	part.ESet(m.whole, o)
+	assert.Equal(t, o, part.EContainer())
+	assert.False(t, other.EGet(m.parts).(EList).Contains(part))
+	assert.True(t, o.EGet(m.parts).(EList).Contains(part))
+}
+
+func TestContainmentFeature_ContainerWithOpposite(t *testing.T) {
+	m := newMultipleInheritanceModel(t)
+	for _, eClass := range []EClass{m.b, m.c} {
+		o := m.eFactory.Create(eClass)
+		part := m.eFactory.Create(m.item)
+		o.EGet(m.parts).(EList).Add(part)
+		// the containment feature is on the side of the container, the containing feature too
+		assert.Equal(t, m.parts, part.EContainmentFeature())
+		assert.Equal(t, m.parts, part.EContainingFeature())
+
+		other := m.eFactory.Create(eClass)
+		part.ESet(m.whole, other)
+		assert.Equal(t, m.parts, part.EContainmentFeature())
+		assert.Equal(t, m.parts, part.EContainingFeature())
+	}
+}

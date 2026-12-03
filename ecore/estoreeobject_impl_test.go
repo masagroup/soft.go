@@ -10,6 +10,7 @@
 package ecore
 
 import (
+	"sync"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -516,4 +517,348 @@ func TestEStoreEObjectImpl_DetachedKeepsItsValues(t *testing.T) {
 		assert.Equal(t, []any{1, 2}, o.EGet(items).(EList).ToArray(), "cache %v", cache)
 		assert.Equal(t, []any{1}, store.ToArray(o, items), "cache %v: the store is left", cache)
 	}
+}
+
+func newPausingTestStore() *pausingTestStore {
+	return &pausingTestStore{hybridTestStore: newHybridTestStore(), paused: make(chan struct{}), release: make(chan struct{})}
+}
+
+// a value read from the store before ClearCache is not cached after it: the reader cached the value
+// it read before the clear, and every later read returned it (audit E02)
+func TestEStoreEObject_ClearCacheDuringRead(t *testing.T) {
+	eClass := GetFactory().CreateEClass()
+	eClass.SetName("Named")
+	name := GetFactory().CreateEAttribute()
+	name.SetName("name")
+	name.SetEType(GetPackage().GetEString())
+	eClass.GetEStructuralFeatures().Add(name)
+
+	for _, test := range []struct {
+		name      string
+		newObject func(store EStore) EObjectInternal
+	}{
+		{"compact", func(store EStore) EObjectInternal { return newTestCompactEStoreEObject(store) }},
+		{"store", func(store EStore) EObjectInternal {
+			o := NewEStoreEObjectImpl(true)
+			o.SetEStore(store)
+			return o
+		}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			store := newPausingTestStore()
+			o := test.newObject(store)
+			o.(interface{ SetEClass(EClass) }).SetEClass(eClass)
+			store.values[o] = map[EStructuralFeature]any{name: "v0"}
+
+			read := make(chan any)
+			go func() { read <- o.EGet(name) }()
+			<-store.paused
+			// the store changes, and the object is told so, while the reader has v0
+			store.mu.Lock()
+			store.values[o][name] = "v1"
+			store.mu.Unlock()
+			o.(interface{ ClearCache() }).ClearCache()
+			close(store.release)
+			<-read
+
+			assert.Equal(t, "v1", o.EGet(name))
+		})
+	}
+}
+
+// a value read from the store before an unset, or a set to nil, of its feature is not cached after
+// it: the reader cached the value the store no longer had, and every later read returned it
+// (audit E04)
+func TestEStoreEObject_UnsetDuringRead(t *testing.T) {
+	eClass := GetFactory().CreateEClass()
+	eClass.SetName("Named")
+	name := GetFactory().CreateEAttribute()
+	name.SetName("name")
+	name.SetEType(GetPackage().GetEString())
+	eClass.GetEStructuralFeatures().Add(name)
+	other := GetFactory().CreateEAttribute()
+	other.SetName("other")
+	other.SetEType(GetPackage().GetEString())
+	eClass.GetEStructuralFeatures().Add(other)
+
+	for _, object := range []struct {
+		name      string
+		newObject func(store EStore) EObjectInternal
+	}{
+		{"compact", func(store EStore) EObjectInternal { return newTestCompactEStoreEObject(store) }},
+		{"store", func(store EStore) EObjectInternal {
+			o := NewEStoreEObjectImpl(true)
+			o.SetEStore(store)
+			return o
+		}},
+	} {
+		for _, write := range []struct {
+			name  string
+			write func(o EObject)
+		}{
+			{"unset", func(o EObject) { o.EUnset(name) }},
+			{"set nil", func(o EObject) { o.ESet(name, nil) }},
+		} {
+			t.Run(object.name+"/"+write.name, func(t *testing.T) {
+				store := newPausingTestStore()
+				o := object.newObject(store)
+				o.(interface{ SetEClass(EClass) }).SetEClass(eClass)
+				store.values[o] = map[EStructuralFeature]any{name: "v0"}
+				// a value cached before, kept by the write; its reads do not pause
+				store.first.Store(true)
+				o.ESet(other, "o0")
+				store.first.Store(false)
+
+				read := make(chan any)
+				go func() { read <- o.EGet(name) }()
+				<-store.paused
+				// written while the reader has v0
+				write.write(o)
+				close(store.release)
+				<-read
+
+				// the default value, not v0
+				assert.Equal(t, "", o.EGet(name))
+				// the store of the test keeps a value set to nil as set
+				assert.Equal(t, store.IsSet(o, name), o.EIsSet(name))
+				assert.Equal(t, "o0", o.EGet(other))
+			})
+		}
+	}
+}
+
+// transientTestClass is a class of a name, a transient attribute and a transient list.
+var transientTestClass = sync.OnceValue(func() EClass {
+	c := GetFactory().CreateEClass()
+	c.SetName("TransientTest")
+	name := GetFactory().CreateEAttribute()
+	name.SetName("name")
+	name.SetEType(GetPackage().GetEString())
+	tr := GetFactory().CreateEAttribute()
+	tr.SetName("tr")
+	tr.SetEType(GetPackage().GetEString())
+	tr.SetTransient(true)
+	trs := GetFactory().CreateEAttribute()
+	trs.SetName("trs")
+	trs.SetEType(GetPackage().GetEString())
+	trs.SetUpperBound(-1)
+	trs.SetTransient(true)
+	c.GetEStructuralFeatures().AddAll(NewImmutableEList([]any{name, tr, trs}))
+	return c
+})
+
+// The cache is the only place of the values of the transient features, and of all the values of an
+// object without store: ClearCache, SetCache and SetEStore dropped them with the values read from
+// the store (audit E07).
+func TestEStoreEObject_TransientValuesKept(t *testing.T) {
+	class := transientTestClass()
+	name, tr, trs := class.GetEStructuralFeature(0), class.GetEStructuralFeature(1), class.GetEStructuralFeature(2)
+	type object interface {
+		EObjectInternal
+		SetEClass(EClass)
+		EDynamicSet(int, any)
+		ClearCache()
+	}
+	newStoreObject := func(cache bool, store EStore) object {
+		o := NewEStoreEObjectImpl(cache)
+		o.SetEClass(class)
+		if store != nil {
+			o.SetEStore(store)
+		}
+		return o
+	}
+	for _, test := range []struct {
+		name   string
+		object func(store EStore) object
+		change func(o object, store EStore)
+	}{
+		{"compact, ClearCache", func(store EStore) object { return newTestCompactEStoreEObject(store) }, func(o object, _ EStore) { o.ClearCache() }},
+		{"cache, ClearCache", func(store EStore) object { return newStoreObject(true, store) }, func(o object, _ EStore) { o.ClearCache() }},
+		{"no cache, ClearCache", func(store EStore) object { return newStoreObject(false, store) }, func(o object, _ EStore) { o.ClearCache() }},
+		{"no cache, SetEStore", func(EStore) object { return newStoreObject(false, nil) }, func(o object, store EStore) { o.(*EStoreEObjectImpl).SetEStore(store) }},
+		{"cache, SetEStore", func(EStore) object { return newStoreObject(true, nil) }, func(o object, store EStore) { o.(*EStoreEObjectImpl).SetEStore(store) }},
+		{"SetCache(false)", func(store EStore) object { return newStoreObject(true, store) }, func(o object, _ EStore) { o.(*EStoreEObjectImpl).SetCache(false) }},
+		{"SetCache(true)", func(store EStore) object { return newStoreObject(false, store) }, func(o object, _ EStore) { o.(*EStoreEObjectImpl).SetCache(true) }},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			store := newHybridTestStore()
+			o := test.object(store)
+			o.SetEClass(class)
+			o.ESet(tr, "T")
+			o.EDynamicSet(2, NewBasicEList([]any{"x"}))
+			test.change(o, store)
+			assert.Equal(t, "T", o.EGet(tr))
+			if l, _ := o.EGet(trs).(EList); assert.NotNil(t, l) {
+				assert.Equal(t, []any{"x"}, l.ToArray())
+			}
+			assert.Nil(t, store.values[o][tr], "a transient value is not in the store")
+		})
+	}
+
+	t.Run("no store, ClearCache", func(t *testing.T) {
+		for _, o := range []object{newTestCompactEStoreEObject(nil), newStoreObject(false, nil), newStoreObject(true, nil)} {
+			o.SetEClass(class)
+			o.ESet(name, "n")
+			o.ClearCache()
+			assert.Equal(t, "n", o.EGet(name), "%T: the cache is the only place of the values", o)
+		}
+	})
+}
+
+// A list created on a miss racing a change of the cache flag of the object is created again: the
+// list kept has the cache flag of the object.
+func TestEStoreEObjectImpl_MissRacingSetCache(t *testing.T) {
+	m := newReadBenchModel()
+	for range 50 {
+		o := NewEStoreEObjectImpl(true)
+		o.SetEClass(m.class)
+		var group sync.WaitGroup
+		for range 4 {
+			group.Go(func() {
+				o.EGet(m.refs)
+			})
+		}
+		for i := range 20 {
+			o.SetCache(i%2 == 0)
+		}
+		group.Wait()
+		list := o.EGet(m.refs).(*EStoreList)
+		assert.Equal(t, o.IsCache(), list.IsCache())
+	}
+}
+
+// A value read from the store while the store of the object changes is not cached: the reader
+// reads it again from the new store.
+func TestEStoreEObjectImpl_MissRacingSetEStore(t *testing.T) {
+	m := newReadBenchModel()
+	attribute := m.attributes[0]
+	o := NewEStoreEObjectImpl(true)
+	o.SetEClass(m.class)
+	oldStore := NewMockEStore(t)
+	newStore := NewMockEStore(t)
+	o.SetEStore(oldStore)
+
+	reading := make(chan struct{})
+	release := make(chan struct{})
+	oldStore.EXPECT().Get(o, attribute, NO_INDEX).RunAndReturn(func(EObject, EStructuralFeature, int) any {
+		close(reading)
+		<-release
+		return "old"
+	}).Once()
+	newStore.EXPECT().Get(o, attribute, NO_INDEX).Return("new").Once()
+
+	var value any
+	var group sync.WaitGroup
+	group.Go(func() {
+		value = o.EGet(attribute)
+	})
+	<-reading
+	o.SetEStore(newStore)
+	close(release)
+	group.Wait()
+	assert.Equal(t, "new", value)
+	assert.Equal(t, "new", o.EGet(attribute))
+}
+
+// The epoch of the cache: a value read with a configuration replaced meanwhile fails to be
+// cached, and ClearCache advances the epoch: a value read before it fails to be cached too
+// (audit E02).
+func TestEStoreEObjectImpl_CacheEpoch(t *testing.T) {
+	m := newReadBenchModel()
+	o := NewEStoreEObjectImpl(true)
+	o.SetEClass(m.class)
+	// ClearCache clears the values of an object with a store
+	o.SetEStore(newHybridTestStore())
+	epoch := o.epoch.Load()
+	o.SetCache(false)
+	_, cached := o.cacheIfAbsentAt(epoch, 1, "stale")
+	assert.False(t, cached)
+	assert.Nil(t, o.getCached(1))
+
+	current := o.epoch.Load()
+	assert.Equal(t, epoch+1, current)
+	value, cached := o.cacheIfAbsentAt(current, 1, "fresh")
+	assert.True(t, cached)
+	assert.Equal(t, "fresh", value)
+	o.ClearCache()
+	assert.Nil(t, o.getCached(1))
+	// no cache is kept for the new epoch: the object holds it
+	assert.Nil(t, o.cache.Load())
+	assert.Equal(t, current+1, o.epoch.Load())
+	_, cached = o.cacheIfAbsentAt(current, 1, "stale")
+	assert.False(t, cached)
+	_, cached = o.cacheIfAbsentAt(current+1, 1, "again")
+	assert.True(t, cached)
+}
+
+// a map of a store object read before the object is added to a store writes to the store: it was
+// not bound, and its entries were lost (audit E03)
+func TestEStoreEObject_MapBoundToStore(t *testing.T) {
+	eClass := GetFactory().CreateEClass()
+	eClass.SetName("Annotated")
+	details := GetFactory().CreateEReference()
+	details.SetName("details")
+	details.SetEType(GetPackage().GetEStringToStringMapEntry())
+	details.SetContainment(true)
+	details.SetUpperBound(UNBOUNDED_MULTIPLICITY)
+	eClass.GetEStructuralFeatures().Add(details)
+
+	for _, cache := range []bool{true, false} {
+		t.Run(map[bool]string{true: "cache", false: "no cache"}[cache], func(t *testing.T) {
+			o := NewEStoreEObjectImpl(cache)
+			o.SetEClass(eClass)
+			// read before the object is in a store: the store gets the values of the object
+			// before it is bound, as a database writes the object
+			m := o.EGet(details).(EMap)
+
+			store := newHybridTestStore()
+			o.SetEStore(store)
+			storeMap, _ := m.(*EStoreMap)
+			require.NotNil(t, storeMap)
+			assert.Same(t, store, storeMap.GetEStore())
+
+			m.Put("after", "2")
+			entries := store.ToArray(o, details)
+			require.Len(t, entries, 1)
+			assert.Equal(t, "after", entries[0].(EMapEntry).GetKey())
+			assert.Equal(t, "2", m.GetValue("after"))
+		})
+	}
+}
+
+func BenchmarkReadLocks_EStoreEObjectEGet(b *testing.B) {
+	m := newReadBenchModel()
+	o := NewEStoreEObjectImpl(true)
+	o.SetEClass(m.class)
+	benchmarkObjectEGet(b, m, o)
+}
+
+// reading a stored default value does not make it set
+func TestEStoreEObjectImpl_ReadDoesNotSet(t *testing.T) {
+	_, eClass, count, _ := newStoreObjectsModel()
+	store := NewMockEStore(t)
+	store.EXPECT().SetContainer(mock.Anything, mock.Anything, mock.Anything).Maybe()
+	store.EXPECT().GetContainer(mock.Anything).Return(nil, nil).Maybe()
+	store.EXPECT().Get(mock.Anything, count, NO_INDEX).Return(0).Maybe()
+	store.EXPECT().IsSet(mock.Anything, count).Return(false).Maybe()
+	o := NewEStoreEObjectImpl(true)
+	o.SetEClass(eClass)
+	o.SetEStore(store)
+	assert.False(t, o.EIsSet(count))
+	assert.Equal(t, 0, o.EGet(count))
+	assert.False(t, o.EIsSet(count))
+}
+
+// a container read before the store is set is not written as nil in the store
+func TestEStoreEObjectImpl_ContainerReadBeforeStore(t *testing.T) {
+	_, eClass, _, _ := newStoreObjectsModel()
+	o := NewEStoreEObjectImpl(false)
+	o.SetEClass(eClass)
+	assert.Nil(t, o.EInternalContainer())
+	container := NewEStoreEObjectImpl(false)
+	containment := GetFactory().CreateEReference()
+	store := NewMockEStore(t)
+	store.EXPECT().GetContainer(o).Return(container, containment).Once()
+	o.SetEStore(store) // no SetContainer: the store keeps its container
+	assert.Equal(t, container, o.EInternalContainer())
 }

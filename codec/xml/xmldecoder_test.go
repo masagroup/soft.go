@@ -300,14 +300,6 @@ func TestXMLDecoderLoadsALongListInOrder(t *testing.T) {
 	assert.Equal(t, "item1999", items.Get(1999).(ecore.EObject).EGet(m.name))
 }
 
-func BenchmarkXMLDecoderLongList(b *testing.B) {
-	m := newLongListModel()
-	document := longListDocument(20000)
-	for b.Loop() {
-		m.load(b, document)
-	}
-}
-
 func newTagListModel() *tagListModel {
 	f := ecore.GetFactory()
 	m := &tagListModel{pkg: f.CreateEPackage()}
@@ -342,14 +334,6 @@ func TestXMLDecoderLoadsALongDataTypeListInOrder(t *testing.T) {
 	require.Equal(t, 2000, tags.Size())
 	assert.Equal(t, "tag0", tags.Get(0))
 	assert.Equal(t, "tag1999", tags.Get(1999))
-}
-
-func BenchmarkXMLDecoderLongDataTypeList(b *testing.B) {
-	m := newTagListModel()
-	document := tagListDocument(20000)
-	for b.Loop() {
-		m.load(b, document)
-	}
 }
 
 // A list written as one XML attribute is split on white space, as EMF reads it, instead of being

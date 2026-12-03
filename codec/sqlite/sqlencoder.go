@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"maps"
+	"math"
 	"os"
 	"path/filepath"
 	"slices"
@@ -209,6 +210,47 @@ type sqlEncoder struct {
 	// encoded, when set, collects the objects the encoder registers, and those it registers with
 	// their store once encoded: a store forgets them when its operation fails (audit I09)
 	encoded *sqlEncodedObjects
+	// isObjectIDRowID is true when the ids of the objects are their row ids in the objects table
+	// (OPTION_OBJECT_ID is its key column): an object with an integer id is written with it
+	isObjectIDRowID bool
+}
+
+// objectRowID returns the row id of eObject in the objects table when the ids of the objects are
+// their row ids and its id is an integer, not negative; false for a new row id
+func (e *sqlEncoder) objectRowID(eObject ecore.EObject) (int64, bool) {
+	if !e.isObjectIDRowID {
+		return 0, false
+	}
+	var rowID int64
+	switch v := e.objectIDManager.GetID(eObject).(type) {
+	case int64:
+		rowID = v
+	case int:
+		rowID = int64(v)
+	case int32:
+		rowID = int64(v)
+	case int16:
+		rowID = int64(v)
+	case uint32:
+		rowID = int64(v)
+	case uint16:
+		rowID = int64(v)
+	case uint64:
+		if v > math.MaxInt64 {
+			return 0, false
+		}
+		rowID = int64(v)
+	default:
+		return 0, false
+	}
+	return rowID, rowID >= 0
+}
+
+// encodedObjectID returns the row id of eObject if it is encoded
+func (e *sqlEncoder) encodedObjectID(eObject ecore.EObject) (int64, bool) {
+	sqlID, isSQLID := e.sqlIDManager.GetObjectID(eObject)
+	// an Object has its row id, 0 when it has none
+	return sqlID, isSQLID || sqlID != 0
 }
 
 // sqlEncodedObjects are the objects registered by an encoder, and those registered with their
@@ -265,7 +307,7 @@ func (e *sqlEncoder) deferReference(reference sqlDeferredReference) {
 func (e *sqlEncoder) encodeDeferredReferences() error {
 	for _, reference := range e.deferred.references {
 		var value string
-		if sqlID, _ := e.sqlIDManager.GetObjectID(reference.target); sqlID != 0 {
+		if sqlID, isEncoded := e.encodedObjectID(reference.target); isEncoded {
 			value = strconv.FormatInt(sqlID, 10)
 		} else {
 			// not encoded : not in the contents of the resource
@@ -407,6 +449,9 @@ func (e *sqlEncoder) encodeObject(eObject ecore.EObject, sqlContainerID int64, c
 		previousID := sqlObjectID
 		if sqlObjectID != 0 {
 			args = append(args, sqlObjectID)
+		} else if rowID, isRowID := e.objectRowID(eObject); isRowID {
+			// its id, which may be 0
+			args = append(args, rowID)
 		} else {
 			args = append(args, nil)
 		}
@@ -414,7 +459,7 @@ func (e *sqlEncoder) encodeObject(eObject ecore.EObject, sqlContainerID int64, c
 		args = append(args, classData.id)
 		// container and container feature id
 		if e.isContainerID {
-			if sqlContainerID > 0 {
+			if sqlContainerID >= 0 {
 				args = append(args, sqlContainerID, containerFeatureID)
 			} else {
 				args = append(args, nil, nil)
@@ -437,9 +482,8 @@ func (e *sqlEncoder) encodeObject(eObject ecore.EObject, sqlContainerID int64, c
 			&sqlitex.ExecOptions{
 				Args: args,
 				ResultFunc: func(stmt *sqlite.Stmt) error {
-					if sqlObjectID == 0 {
-						sqlObjectID = stmt.ColumnInt64(0)
-					}
+					// the id given, or the new one
+					sqlObjectID = stmt.ColumnInt64(0)
 					return nil
 				},
 			}); err != nil {
@@ -550,8 +594,8 @@ func (e *sqlEncoder) encodeFeatureValue(containerID int64, featureData *sqlEncod
 			return e.encodeObject(eObject, containerID, featureData.featureID)
 		case sfkObjectReference, sfkObjectReferenceList:
 			eObject := value.(ecore.EObject)
-			sqlID, _ := e.sqlIDManager.GetObjectID(eObject)
-			if sqlID != 0 {
+			sqlID, isEncoded := e.encodedObjectID(eObject)
+			if isEncoded {
 				return strconv.FormatInt(sqlID, 10), nil
 			} else if e.isDeferred(eObject) {
 				// encoded later in the resource : its id is written then
@@ -567,16 +611,52 @@ func (e *sqlEncoder) encodeFeatureValue(containerID int64, featureData *sqlEncod
 				return nil, fmt.Errorf("unable to find enum literal in enmu '%s' with value '%v'", eEnum.GetName(), literal)
 			}
 			return e.encodeEnumLiteral(eEnumLiteral)
-		case sfkBool, sfkByte, sfkInt, sfkInt16, sfkInt32, sfkInt64, sfkString, sfkByteArray, sfkFloat32, sfkFloat64:
+		case sfkBool, sfkByte, sfkInt, sfkInt16, sfkInt32, sfkInt64, sfkString, sfkByteArray:
 			return value, nil
+		case sfkFloat32, sfkFloat64:
+			return encodeFloat(value), nil
 		case sfkDate:
-			t := value.(*time.Time)
-			return t.Format(time.RFC3339), nil
+			return encodeDate(value)
 		case sfkData, sfkDataList:
 			return featureData.factory.ConvertToString(featureData.dataType, value), nil
 		}
 	}
 	return nil, nil
+}
+
+// sqlNaN is the value of a NaN float in a REAL column: SQLite stores a NaN double as NULL, the
+// value of an unset feature, and a text which is not a number stays text in a REAL column
+const sqlNaN = "NaN"
+
+// encodeFloat returns the value of a float feature in its column
+func encodeFloat(value any) any {
+	switch v := value.(type) {
+	case float64:
+		if math.IsNaN(v) {
+			return sqlNaN
+		}
+	case float32:
+		if math.IsNaN(float64(v)) {
+			return sqlNaN
+		}
+	}
+	return value
+}
+
+// encodeDate returns the value of a date feature in its column: RFC 3339 with the fraction of
+// the second, NULL for a nil date
+func encodeDate(value any) (any, error) {
+	switch v := value.(type) {
+	case *time.Time:
+		if v == nil {
+			return nil, nil
+		}
+		return v.Format(time.RFC3339Nano), nil
+	case time.Time:
+		return v.Format(time.RFC3339Nano), nil
+	default:
+		return nil, fmt.Errorf("%v is not a date value", value)
+	}
 }
 
 func (e *sqlEncoder) encodeEnumLiteral(eEnumLiteral ecore.EEnumLiteral) (any, error) {
@@ -1018,8 +1098,10 @@ func newSQLEncoder(connectionPoolProvider func() (*sqlitex.Pool, error), connect
 				sqliteQueries:     map[string][]*query{},
 				connPoolProvider:  connectionPoolProvider,
 			},
-			isForced:         true,
-			isKeepDefaults:   isKeepDefaults,
+			isForced:       true,
+			isKeepDefaults: isKeepDefaults,
+			// the ids of the objects are kept as their row ids, as the decoder reads them
+			isObjectIDRowID:  objectIDName != "" && !isObjectID,
 			classDataMap:     map[ecore.EClass]*sqlEncoderClassData{},
 			sqlIDManager:     sqlIDManager,
 			sqlObjectManager: newSqlEncoderObjectManager(),

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -594,7 +595,7 @@ func (d *sqlDecoder) decodeFeatureValue(featureData *sqlFeatureSchema, value any
 		case time.Time:
 			return &v, nil
 		case string:
-			t, err := time.Parse(time.RFC3339, v)
+			t, err := time.Parse(time.RFC3339Nano, v)
 			if err != nil {
 				return nil, err
 			}
@@ -608,6 +609,11 @@ func (d *sqlDecoder) decodeFeatureValue(featureData *sqlFeatureSchema, value any
 			return float64(0), nil
 		case float64:
 			return v, nil
+		case string:
+			if v == sqlNaN {
+				return math.NaN(), nil
+			}
+			return nil, fmt.Errorf("%v is not a float64 value", value)
 		default:
 			return nil, fmt.Errorf("%v is not a float64 value", value)
 		}
@@ -617,6 +623,11 @@ func (d *sqlDecoder) decodeFeatureValue(featureData *sqlFeatureSchema, value any
 			return float32(0), nil
 		case float64:
 			return float32(v), nil
+		case string:
+			if v == sqlNaN {
+				return float32(math.NaN()), nil
+			}
+			return nil, fmt.Errorf("%v is not a float32 value", value)
 		default:
 			return nil, fmt.Errorf("%v is not a float64 value", value)
 		}
@@ -1250,8 +1261,26 @@ func (d *Decoder) decodeColumnFeatures(table *sqlTable, columnFeatures []*sqlFea
 	if len(columnFeatures) == 0 {
 		return setters, nil
 	}
+	// the columns are selected by name, as the class may have changed since the database was
+	// written: a feature added to the class has no column, and is left unset
+	existing, err := d.tableColumns(table.name)
+	if err != nil {
+		return nil, err
+	}
+	columns := []string{table.key.columnName}
+	presentFeatures := make([]*sqlFeatureSchema, 0, len(columnFeatures))
+	for _, columnData := range columnFeatures {
+		if _, isColumn := existing[columnData.column.columnName]; isColumn {
+			columns = append(columns, columnData.column.columnName)
+			presentFeatures = append(presentFeatures, columnData)
+		}
+	}
+	if len(presentFeatures) == 0 {
+		return setters, nil
+	}
+	columnFeatures = presentFeatures
 	if err := d.executeQuery(
-		table.selectQuery(nil, "", ""),
+		table.selectQuery(columns, "", ""),
 		&sqlitex.ExecOptions{
 			ResultFunc: func(stmt *sqlite.Stmt) error {
 				objectID := stmt.ColumnInt64(0)
@@ -1288,8 +1317,14 @@ func (d *Decoder) decodeColumnFeatures(table *sqlTable, columnFeatures []*sqlFea
 }
 
 func (d *Decoder) decodeTableFeature(table *sqlTable, tableFeature *sqlFeatureSchema, setters []featureSetter) ([]featureSetter, error) {
-	column := sqlEscapeIdentifier(table.columns[len(table.columns)-1].columnName)
-	query := table.selectQuery([]string{table.keyName(), column}, "", table.keyName()+" ASC, idx ASC")
+	// a many feature added to the class since the database was written has no table: left empty
+	if exists, err := d.hasTable(table.name); err != nil {
+		return nil, err
+	} else if !exists {
+		return setters, nil
+	}
+	column := table.columns[len(table.columns)-1].columnName
+	query := table.selectQuery([]string{table.key.columnName, column}, "", table.keyName()+" ASC, idx ASC")
 	feature := tableFeature.feature
 	values := []any{}
 	var id int64 = -1

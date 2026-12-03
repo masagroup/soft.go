@@ -76,7 +76,7 @@ func TestSQLStore_Enum_EmptyLiteralStoredAsName(t *testing.T) {
 	mockObject := NewMockObject(t)
 	mockObject.EXPECT().GetSQLID().Return(int64(6)).Once()
 	mockObject.EXPECT().SetSQLID(int64(6)).Once()
-	mockObject.EXPECT().EClass().Return(eClass).Once()
+	mockObject.EXPECT().EClass().Return(eClass).Twice()
 	mockPackageRegitry.EXPECT().GetPackage(libraryNSURI).Return(ePackage).Maybe()
 	assert.Equal(t, 2, s.Get(mockObject, eFeature, -1))
 }

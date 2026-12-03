@@ -224,7 +224,8 @@ func TestSQLDecoder_SimpleWithIDs(t *testing.T) {
 	require.False(t, sqlResource.GetContents().Empty())
 	eRoot, _ := sqlResource.GetContents().Get(0).(ecore.EObject)
 	require.NotNil(t, eRoot)
-	require.Equal(t, int64(1), objectIDManager.GetID(eRoot))
+	// the id of the root in library.simple.xml, its row id (audit H15)
+	require.Equal(t, int64(0), objectIDManager.GetID(eRoot))
 
 }
 

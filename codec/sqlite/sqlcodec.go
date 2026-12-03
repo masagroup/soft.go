@@ -19,7 +19,7 @@ const (
 	OPTION_SQL_ID_MANAGER        = "SQL_ID_MANAGER"        // SQL id manager
 	OPTION_IN_MEMORY_DATABASE    = "IN_MEMORY_DATABASE"    // uses a memory database
 	OPTION_DECODER_WITH_FEATURES = "DECODER_WITH_FEATURES" // decoder with object features
-	OPTION_DECODER_WITH_OBJECTS  = "DECODER_WITH_OBJECTS"  // decoder with objects
+	OPTION_DECODER_WITH_OBJECTS  = "DECODER_WITH_OBJECTS"  // decoder with objects ( boolean ): false decodes only the objects of the contents, unless the features are decoded, which need every object
 	OPTION_DECODER_DB_PATH       = "DECODER_DB_PATH"
 	OPTION_LOGGER                = "LOGGER"
 	OPTION_OPERATION_TIMEOUT     = "OPERATION_TIMEOUT" // store : duration an operation waits for the writer waiting for the lock of an object, ten times that for a writer otherwise busy, before failing with ErrStoreOperationTimeout ( time.Duration )

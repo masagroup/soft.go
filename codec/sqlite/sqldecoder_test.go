@@ -1054,3 +1054,26 @@ func countContents(eResource ecore.EResource) int {
 	}
 	return count
 }
+
+func TestSQLDecoder_WithoutObjects(t *testing.T) {
+	ePackage := loadPackage("library.complex.ecore")
+	require.NotNil(t, ePackage)
+	decode := func(options map[string]any) ecore.EResource {
+		eResourceSet := ecore.NewEResourceSetImpl()
+		eResourceSet.GetPackageRegistry().RegisterPackage(ePackage)
+		eResource := eResourceSet.CreateResource(ecore.NewURI("testdata/library.complex.sqlite"))
+		r, err := os.Open("testdata/library.complex.sqlite")
+		require.NoError(t, err)
+		defer r.Close()
+		NewReaderDecoder(r, eResource, options).DecodeResource()
+		require.True(t, eResource.GetErrors().Empty(), diagnosticError(eResource.GetErrors()))
+		return eResource
+	}
+	expected := decode(nil)
+	// the features need their objects: they are decoded too
+	actual := decode(map[string]any{OPTION_DECODER_WITH_OBJECTS: false})
+	assert.True(t, ecore.EqualsAll(expected.GetContents(), actual.GetContents()))
+	// without the features, only the roots are decoded
+	roots := decode(map[string]any{OPTION_DECODER_WITH_OBJECTS: false, OPTION_DECODER_WITH_FEATURES: false})
+	assert.Equal(t, expected.GetContents().Size(), roots.GetContents().Size())
+}

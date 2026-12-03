@@ -956,7 +956,9 @@ func (d *Decoder) DecodeResource() {
 		return
 	}
 
-	if d.withObjects {
+	// the features of the objects need them: with the features, the objects are decoded too.
+	// Without, only the objects reached from the contents are decoded
+	if d.withObjects || d.withFeatures {
 		if err := d.decodeObjects(); err != nil {
 			d.addError(err)
 			return

@@ -131,3 +131,10 @@ func TestExtendedMetatData_GetDocumentRoot(t *testing.T) {
 		mock.AssertExpectationsForObjects(t, mockPackage, mockClass1, mockClass2)
 	}
 }
+
+func TestExtendedMetaData_IsQualified(t *testing.T) {
+	emd := NewExtendedMetaData()
+	assert.True(t, emd.IsQualified(newLibraryModel().ePackage))
+	m, _ := newUnqualifiedDocumentRootModel()
+	assert.False(t, emd.IsQualified(m.ePackage))
+}

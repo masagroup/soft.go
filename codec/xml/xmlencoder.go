@@ -286,7 +286,7 @@ func (s *Encoder) SaveNamespaces() {
 		if len(prefix) > 0 {
 			attribute += ":" + prefix
 		}
-		s.str.addAttribute(attribute, escapeAttribute(s.prefixesToURI[prefix]))
+		s.str.addAttribute(attribute, s.attributeValue(s.prefixesToURI[prefix]))
 	}
 	// The schemas of the document, as EMF writes them: the schema without namespace as
 	// xsi:noNamespaceSchemaLocation. A schema without namespace and without location writes none,
@@ -309,10 +309,10 @@ func (s *Encoder) SaveNamespaces() {
 		}
 	}
 	if len(pairs) > 0 {
-		s.str.addAttribute("xsi:schemaLocation", escapeAttribute(strings.Join(pairs, " ")))
+		s.str.addAttribute("xsi:schemaLocation", s.attributeValue(strings.Join(pairs, " ")))
 	}
 	if noNamespaceLocation != "" {
-		s.str.addAttribute("xsi:noNamespaceSchemaLocation", escapeAttribute(noNamespaceLocation))
+		s.str.addAttribute("xsi:noNamespaceSchemaLocation", s.attributeValue(noNamespaceLocation))
 	}
 }
 
@@ -367,7 +367,7 @@ func (s *Encoder) addPackageSchemaLocations() {
 func (s *Encoder) saveElementID(eObject ecore.EObject) {
 	if idManager := s.resource.GetObjectIDManager(); len(s.idAttributeName) > 0 && idManager != nil {
 		if id := idManager.GetID(eObject); id != nil {
-			s.str.addAttribute(s.idAttributeName, escapeAttribute(fmt.Sprintf("%v", id)))
+			s.str.addAttribute(s.idAttributeName, s.attributeValue(fmt.Sprintf("%v", id)))
 		}
 	}
 }
@@ -551,7 +551,7 @@ func (s *Encoder) saveDataTypeSingle(eObject ecore.EObject, eFeature ecore.EStru
 	val := eObject.EGetResolve(eFeature, false)
 	str, ok := s.getDataType(val, eFeature, true)
 	if ok {
-		s.str.addAttribute(s.getFeatureQName(eFeature), escapeAttribute(str))
+		s.str.addAttribute(s.getFeatureQName(eFeature), s.attributeValue(str))
 	}
 }
 
@@ -560,7 +560,7 @@ func (s *Encoder) saveDataTypeElementSingle(eObject ecore.EObject, eFeature ecor
 	val := eObject.EGetResolve(eFeature, false)
 	str, ok := s.getDataType(val, eFeature, true)
 	if ok {
-		s.str.addContent(s.getFeatureQName(eFeature), escapeContent(str))
+		s.str.addContent(s.getFeatureQName(eFeature), s.contentValue(str))
 	}
 }
 
@@ -569,7 +569,7 @@ func (s *Encoder) saveDataTypeContent(eObject ecore.EObject, eFeature ecore.EStr
 	val := eObject.EGetResolve(eFeature, false)
 	str, ok := s.getDataType(val, eFeature, true)
 	if ok {
-		s.str.addContentValue(escapeContent(str))
+		s.str.addContentValue(s.contentValue(str))
 	}
 }
 
@@ -589,7 +589,7 @@ func (s *Encoder) saveDataTypeMany(eObject ecore.EObject, eFeature ecore.EStruct
 			s.prefixesToURI[xsiNS] = xsiURI
 		} else {
 			str := convertToString(f, d, value)
-			s.str.addContent(name, escapeContent(str))
+			s.str.addContent(name, s.contentValue(str))
 		}
 	}
 }
@@ -602,7 +602,7 @@ func (s *Encoder) saveEObjectSingle(eObject ecore.EObject, eFeature ecore.EStruc
 	value, _ := eObject.EGetResolve(eFeature, false).(ecore.EObject)
 	if value != nil {
 		id := s.getHRef(value)
-		s.str.addAttribute(s.getFeatureQName(eFeature), escapeAttribute(id))
+		s.str.addAttribute(s.getFeatureQName(eFeature), s.attributeValue(id))
 	}
 }
 
@@ -682,7 +682,7 @@ func (s *Encoder) saveHRef(eObject ecore.EObject, eFeature ecore.EStructuralFeat
 		if eType != eClass && eType != nil && eType.IsAbstract() {
 			s.saveTypeAttribute(eClass)
 		}
-		s.str.addAttribute("href", escapeAttribute(href))
+		s.str.addAttribute("href", s.attributeValue(href))
 		s.str.endEmptyElement()
 	}
 }
@@ -693,7 +693,7 @@ func (s *Encoder) saveEncodedHRefSingle(eObject ecore.EObject, eFeature ecore.ES
 	value, _ := eObject.EGetResolve(eFeature, false).(ecore.EObject)
 	if value != nil {
 		if href := s.getEncodedHRef(value, eFeature); href != "" {
-			s.str.addAttribute(s.getFeatureQName(eFeature), escapeAttribute(href))
+			s.str.addAttribute(s.getFeatureQName(eFeature), s.attributeValue(href))
 		}
 	}
 }
@@ -723,7 +723,7 @@ func (s *Encoder) saveIDRefSingle(eObject ecore.EObject, eFeature ecore.EStructu
 	if value != nil {
 		id := s.getIDRef(value)
 		if id != "" {
-			s.str.addAttribute(s.getFeatureQName(eFeature), escapeAttribute(id))
+			s.str.addAttribute(s.getFeatureQName(eFeature), s.attributeValue(id))
 		}
 	}
 }
@@ -752,7 +752,7 @@ func (s *Encoder) saveRefsAttribute(eObject ecore.EObject, eFeature ecore.EStruc
 		buffer.WriteString(id)
 	}
 	if buffer.Len() > 0 {
-		s.str.addAttribute(s.getFeatureQName(eFeature), escapeAttribute(buffer.String()))
+		s.str.addAttribute(s.getFeatureQName(eFeature), s.attributeValue(buffer.String()))
 	}
 }
 
@@ -1079,6 +1079,23 @@ func (s *Encoder) handleDanglingHREF(eObject ecore.EObject) {
 
 func (s *Encoder) error(diagnostic ecore.EDiagnostic) {
 	s.errorFn(diagnostic)
+}
+
+// attributeValue escapes str as the value of an attribute. A character no XML document can hold
+// is an error of the save, as EMF reports it: written as is, it made the document unreadable.
+func (s *Encoder) attributeValue(str string) string {
+	if message := invalidXMLCharacter(str); message != "" {
+		s.error(ecore.NewEDiagnosticImpl(message+" in the attribute value: "+fmt.Sprintf("%q", str), s.location(), 0, 0))
+	}
+	return escapeAttribute(str)
+}
+
+// contentValue escapes str as the content of an element; see attributeValue
+func (s *Encoder) contentValue(str string) string {
+	if message := invalidXMLCharacter(str); message != "" {
+		s.error(ecore.NewEDiagnosticImpl(message+" in the element content: "+fmt.Sprintf("%q", str), s.location(), 0, 0))
+	}
+	return escapeContent(str)
 }
 
 // location is the uri of the resource in the diagnostics, empty for a resource without uri.

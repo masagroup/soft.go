@@ -496,6 +496,15 @@ func (l *Decoder) createObjectFromFeatureType(eObject ecore.EObject, eFeature ec
 				eFactory = ePackage.GetEFactoryInstance()
 			}
 			eResult = l.createObjectWithFactory(eFactory, eType, true)
+			// a type the factory cannot create (an abstract class) is reported, as EMF's
+			// createObjectFromFeatureType calls validateCreateObjectFromFactory (audit F09)
+			if eResult == nil {
+				typeName := eType.GetName()
+				if l.extendedMetaData != nil {
+					typeName = l.extendedMetaData.GetName(eType)
+				}
+				l.validateObject(eResult, ePackage.GetNsURI(), typeName)
+			}
 		}
 	}
 	if eResult != nil {

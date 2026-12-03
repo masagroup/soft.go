@@ -657,15 +657,13 @@ func newSQLStore(
 	inMemoryDatabase := false
 	if options != nil {
 		objectIDName, _ = options[OPTION_OBJECT_ID].(string)
-		if v, isVersion := options[OPTION_CODEC_VERSION].(int64); isVersion {
+		if v, isVersion := optionCodecVersion(options); isVersion {
 			codecVersion = v
 		}
 		if m, isSQLIDManager := options[OPTION_SQL_ID_MANAGER].(StoreIDManager); isSQLIDManager {
 			sqlIDManager = m
 		}
-		if l, isLogger := options[OPTION_LOGGER]; isLogger {
-			logger = l.(*zap.Logger)
-		}
+		logger = optionLogger(options)
 		if b, isBool := options[OPTION_KEEP_DEFAULTS].(bool); isBool {
 			isKeepDefaults = b
 		}

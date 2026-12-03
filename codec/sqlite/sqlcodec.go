@@ -9,11 +9,13 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+
+	"go.uber.org/zap"
 )
 
 const (
 	OPTION_KEEP_DEFAULTS         = "KEEP_DEFAULTS"         // keep default values
-	OPTION_CODEC_VERSION         = "CODEC_VERSION"         // codec version ( int64 )
+	OPTION_CODEC_VERSION         = "CODEC_VERSION"         // codec version ( int64 or int )
 	OPTION_OBJECT_ID             = "OBJECT_ID"             // object id column name ( string )
 	OPTION_CONTAINER_ID          = "CONTAINER_ID"          // container id ( boolean ) if true, encode object's container and container feature id
 	OPTION_SQL_ID_MANAGER        = "SQL_ID_MANAGER"        // SQL id manager
@@ -62,6 +64,27 @@ func sqlMemoryDB(prefix string) (string, error) {
 		return "", err
 	}
 	return "file:" + url.PathEscape(prefix+"."+hex.EncodeToString(randBytes)) + "?mode=memory&cache=shared", nil
+}
+
+// optionCodecVersion returns the codec version of options, an int64 or an int, and whether there is
+// one: the encoders, decoders and stores read it the same way
+func optionCodecVersion(options map[string]any) (int64, bool) {
+	switch v := options[OPTION_CODEC_VERSION].(type) {
+	case int64:
+		return v, true
+	case int:
+		return int64(v), true
+	}
+	return 0, false
+}
+
+// optionLogger returns the logger of options, or a no-op logger when there is none or the value
+// is not a logger
+func optionLogger(options map[string]any) *zap.Logger {
+	if l, _ := options[OPTION_LOGGER].(*zap.Logger); l != nil {
+		return l
+	}
+	return zap.NewNop()
 }
 
 func (d *Codec) NewEncoder(resource ecore.EResource, w io.Writer, options map[string]any) ecore.EEncoder {

@@ -1071,15 +1071,13 @@ func newSQLEncoder(connectionPoolProvider func() (*sqlitex.Pool, error), connect
 		if b, isBool := options[OPTION_KEEP_DEFAULTS].(bool); isBool {
 			isKeepDefaults = b
 		}
-		if v, isVersion := options[OPTION_CODEC_VERSION].(int64); isVersion {
+		if v, isVersion := optionCodecVersion(options); isVersion {
 			codecVersion = v
 		}
 		if m, isSQLIDManager := options[OPTION_SQL_ID_MANAGER].(EncoderIDManager); isSQLIDManager {
 			sqlIDManager = m
 		}
-		if l, isLogger := options[OPTION_LOGGER]; isLogger {
-			logger = l.(*zap.Logger)
-		}
+		logger = optionLogger(options)
 	}
 
 	// encoder structure

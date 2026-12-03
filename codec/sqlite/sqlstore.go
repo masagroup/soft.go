@@ -961,21 +961,41 @@ func (s *Store) WaitOperations(ctx context.Context, object any) error {
 
 // Flush waits for all the pending operations to be executed and committed, and
 // returns the errors of the operations since the last flush. Once the store has failed,
-// it returns ErrStoreFailed
+// it returns ErrStoreFailed. Only ctx bounds the wait, not the operation timeout: the flusher
+// holds no lock the writer may wait for. A flush given up when ctx is done leaves the errors to
+// the next one (audit I06).
 func (s *Store) Flush(ctx context.Context) error {
 	if goid.Get() == s.writerGoid.Load() {
 		// from an operation being executed : the operations before it are executed
 		return nil
 	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	op := newOperation("Flush", operationWrite, nil, nil, -1, nil, func() (any, error) {
-		s.mutexWriter.Lock()
-		errs := s.errs
-		s.errs = nil
-		s.mutexWriter.Unlock()
-		return nil, errors.Join(errs...)
+		return nil, nil
 	}, withContext(ctx), withFlush(), withWait())
-	_, err := s.execute(op)
-	return err
+	s.enqueue(op)
+	select {
+	case <-op.done:
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+	if op.err != nil {
+		return op.err
+	}
+	// the errors collected by the caller, once the flush is executed: committed first, they
+	// include the ones of the commit
+	return s.takeErrors()
+}
+
+// takeErrors returns the errors of the operations since the last flush, and forgets them.
+func (s *Store) takeErrors() error {
+	s.mutexWriter.Lock()
+	errs := s.errs
+	s.errs = nil
+	s.mutexWriter.Unlock()
+	return errors.Join(errs...)
 }
 
 // Err returns ErrStoreFailed, wrapping its cause, once the store has lost a transaction
@@ -2557,6 +2577,11 @@ func (s *Store) Close() error {
 		default:
 		}
 		<-s.writerDone
+
+		// the errors of the operations enqueued after the flush, and of the last commit
+		if err := s.takeErrors(); err != nil {
+			flushErr = errors.Join(flushErr, err)
+		}
 
 		// the last commit of the writer may have failed the store
 		if failure := s.Err(); failure != nil && !errors.Is(flushErr, ErrStoreFailed) {

@@ -14,8 +14,13 @@ import "sync"
 type BasicEMap struct {
 	EList
 	interfaces any
-	mapData    map[any]any
-	mapMutex   sync.Mutex
+	// mapData indexes the entries by their key when they were added. The values are read from the
+	// entries: a copy of them was stale after an entry was changed (audit B01). A hit is checked
+	// against the key of its entry, changed meanwhile: as EMF's BasicEMap, whose hash buckets are
+	// those of the keys when the entries were added, an entry whose key changed is found by neither
+	// key.
+	mapData  map[any]EMapEntry
+	mapMutex sync.Mutex
 }
 
 type eMapEntryFactory interface {
@@ -88,21 +93,27 @@ func (m *BasicEMap) getEntryForKey(key any) EMapEntry {
 	return nil
 }
 
-func (m *BasicEMap) GetValue(key any) any {
+// indexedEntry returns the entry of key in the index of the entries, nil if there is none
+func (m *BasicEMap) indexedEntry(key any) EMapEntry {
 	m.mapMutex.Lock()
 	defer m.mapMutex.Unlock()
 	m.initDataMap()
-	return m.mapData[key]
+	if e := m.mapData[key]; e != nil && e.GetKey() == key {
+		return e
+	}
+	return nil
+}
+
+func (m *BasicEMap) GetValue(key any) any {
+	if e := m.indexedEntry(key); e != nil {
+		return e.GetValue()
+	}
+	return nil
 }
 
 func (m *BasicEMap) Put(key any, value any) {
 	if e := m.getEntryForKey(key); e != nil {
 		e.SetValue(value)
-		m.mapMutex.Lock()
-		if m.mapData != nil {
-			m.mapData[key] = value
-		}
-		m.mapMutex.Unlock()
 	} else {
 		m.Add(m.asEMapEntryFactory().newEntry(key, value))
 	}
@@ -152,41 +163,58 @@ func (m *BasicEMap) ContainsValue(value any) bool {
 }
 
 func (m *BasicEMap) ContainsKey(key any) bool {
-	m.mapMutex.Lock()
-	defer m.mapMutex.Unlock()
-	m.initDataMap()
-	_, ok := m.mapData[key]
-	return ok
+	return m.indexedEntry(key) != nil
 }
 
+// ToMap returns a new map of the keys and the values of the entries, the first entry of a key
+// winning
 func (m *BasicEMap) ToMap() map[any]any {
-	m.mapMutex.Lock()
-	defer m.mapMutex.Unlock()
-	m.initDataMap()
-	return m.mapData
+	result := make(map[any]any, m.Size())
+	for anyEntry := range m.All() {
+		entry := anyEntry.(EMapEntry)
+		if key := entry.GetKey(); !hasKey(result, key) {
+			result[key] = entry.GetValue()
+		}
+	}
+	return result
+}
+
+func hasKey(m map[any]any, key any) bool {
+	_, exists := m[key]
+	return exists
 }
 
 func (m *BasicEMap) initDataMap() {
 	if m.mapData == nil {
-		m.mapData = make(map[any]any, m.Size())
+		m.mapData = make(map[any]EMapEntry, m.Size())
 		for itEntry := m.Iterator(); itEntry.HasNext(); {
-			entry := itEntry.Next().(EMapEntry)
-			m.mapData[entry.GetKey()] = entry.GetValue()
+			m.indexEntry(itEntry.Next().(EMapEntry))
 		}
+	}
+}
+
+// indexEntry indexes e by its key, unless a valid entry has the key already
+func (m *BasicEMap) indexEntry(e EMapEntry) {
+	key := e.GetKey()
+	if indexed := m.mapData[key]; indexed == nil || indexed.GetKey() != key {
+		m.mapData[key] = e
 	}
 }
 
 func (m *BasicEMap) doAdd(e EMapEntry) {
 	m.mapMutex.Lock()
 	if m.mapData != nil {
-		m.mapData[e.GetKey()] = e.GetValue()
+		m.indexEntry(e)
 	}
 	m.mapMutex.Unlock()
 }
 
 func (m *BasicEMap) doRemove(e EMapEntry) {
 	m.mapMutex.Lock()
-	delete(m.mapData, e.GetKey())
+	// the index of a removed entry whose key changed meanwhile is never valid again
+	if key := e.GetKey(); m.mapData[key] == e {
+		delete(m.mapData, key)
+	}
 	m.mapMutex.Unlock()
 }
 

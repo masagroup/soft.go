@@ -388,10 +388,12 @@ func (r *EResourceImpl) IsAttachedDetachedRequired() bool {
 	return r.objectIDManager != nil || r.hasIDIndex() || (r.listeners != nil && !r.listeners.Empty())
 }
 
+// Attached attaches object and its proper contents to the resource, as EMF's attached: a content
+// directly in another resource is not attached (audit A07).
 func (r *EResourceImpl) Attached(object EObject) {
 	if resourceInternal := r.AsEResourceInternal(); resourceInternal.IsAttachedDetachedRequired() {
 		resourceInternal.DoAttached(object)
-		for o := range allContents(object, nil, false) {
+		for o := range properContents(object) {
 			resourceInternal.DoAttached(o)
 		}
 	}
@@ -410,10 +412,11 @@ func (r *EResourceImpl) DoAttached(object EObject) {
 	}
 }
 
+// Detached detaches object and its proper contents from the resource, as EMF's detached.
 func (r *EResourceImpl) Detached(object EObject) {
 	if resourceInternal := r.AsEResourceInternal(); resourceInternal.IsAttachedDetachedRequired() {
 		resourceInternal.DoDetached(object)
-		for o := range allContents(object, nil, false) {
+		for o := range properContents(object) {
 			resourceInternal.DoDetached(o)
 		}
 	}

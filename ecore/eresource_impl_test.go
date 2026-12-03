@@ -1,6 +1,7 @@
 package ecore
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -299,4 +300,57 @@ func TestResourceUnloadDetachesContents(t *testing.T) {
 	r.GetContents().Add(root)
 	assert.Equal(t, 1, r.GetContents().Size(), "an old root added back")
 	assert.Same(t, r, root.EResource())
+}
+
+// attachTestListener records the objects attached to and detached from a resource.
+type attachTestListener struct {
+	attached []EObject
+	detached []EObject
+}
+
+func (l *attachTestListener) Attached(object EObject) { l.attached = append(l.attached, object) }
+
+func (l *attachTestListener) Detached(object EObject) { l.detached = append(l.detached, object) }
+
+// A resource attaches and detaches the proper contents of an object only, as EMF's attached and
+// detached which walk getAllProperContents: an object directly in another resource, through a
+// cross-resource containment, and its contents were attached to the resource of its container
+// (audit A07).
+func TestResourceAttachedSkipsObjectsOfOtherResources(t *testing.T) {
+	node := GetFactory().CreateEClass()
+	node.SetName("Node")
+	kids := GetFactory().CreateEReference()
+	kids.SetName("kids")
+	kids.SetEType(node)
+	kids.SetUpperBound(-1)
+	kids.SetContainment(true)
+	kids.SetResolveProxies(true)
+	node.GetEStructuralFeatures().Add(kids)
+	newNode := func() EObject {
+		o := NewDynamicEObjectImpl()
+		o.SetEClass(node)
+		return o
+	}
+
+	rs := NewEResourceSetImpl()
+	r1 := rs.CreateResource(NewURI("r1.xml"))
+	r2 := rs.CreateResource(NewURI("r2.xml"))
+	listener := &attachTestListener{}
+	r2.GetResourceListeners().Add(listener)
+
+	container := newNode()
+	child := newNode()
+	grand := newNode()
+	sibling := newNode()
+	container.EGet(kids).(EList).Add(child)
+	container.EGet(kids).(EList).Add(sibling)
+	child.EGet(kids).(EList).Add(grand)
+	r1.GetContents().Add(child)
+	require.Same(t, r1, child.EResource())
+
+	r2.GetContents().Add(container)
+	assert.True(t, slices.Equal([]EObject{container, sibling}, listener.attached), "attached %d objects, want container and sibling", len(listener.attached))
+
+	r2.GetContents().Remove(container)
+	assert.True(t, slices.Equal([]EObject{container, sibling}, listener.detached), "detached %d objects, want container and sibling", len(listener.detached))
 }

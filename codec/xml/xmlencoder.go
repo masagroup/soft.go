@@ -648,8 +648,12 @@ func (s *Encoder) saveEObjectMany(eObject ecore.EObject, eFeature ecore.EStructu
 	s.saveRefsAttribute(eObject, eFeature, s.getHRef)
 }
 
+// saveNil writes the xsi:nil element of eFeature, and declares the xsi prefix it uses, as EMF's
+// XMLSaveImpl.saveNil sets declareXSI.
 func (s *Encoder) saveNil(_ ecore.EObject, eFeature ecore.EStructuralFeature) {
 	s.str.addNil(s.getFeatureQName(eFeature))
+	s.uriToPrefixes[xsiURI] = []string{xsiNS}
+	s.prefixesToURI[xsiNS] = xsiURI
 }
 
 func (s *Encoder) saveContainedSingle(eObject ecore.EObject, eFeature ecore.EStructuralFeature) {

@@ -125,7 +125,8 @@ func NewDecoder(resource ecore.EResource, r io.Reader, options map[string]any) *
 	l.prefixesToURI = make(map[string]string)
 	l.spacesToFactories = make(map[string]ecore.EFactory)
 	l.simpleFeatures = make(map[ecore.EClass]ecore.EStructuralFeature)
-	l.notFeatures = append(l.notFeatures, xml.Name{Space: xsiURI, Local: typeAttrib}, xml.Name{Space: xsiURI, Local: schemaLocationAttrib}, xml.Name{Space: xsiURI, Local: noNamespaceSchemaLocationAttrib})
+	// xsi:nil too: EMF's SAXXMLHandler.handleObjectAttribs sets no feature of an xsi attribute
+	l.notFeatures = append(l.notFeatures, xml.Name{Space: xsiURI, Local: typeAttrib}, xml.Name{Space: xsiURI, Local: schemaLocationAttrib}, xml.Name{Space: xsiURI, Local: noNamespaceSchemaLocationAttrib}, xml.Name{Space: xsiURI, Local: nilAttrib})
 	l.options = options
 	if options != nil {
 		l.idAttributeName, _ = options[OPTION_ID_ATTRIBUTE_NAME].(string)
@@ -540,10 +541,16 @@ func (l *Decoder) handleFeature(space string, local string) {
 		eFeature := l.getFeature(eObject, space, local)
 		if eFeature != nil {
 			if featureKind := l.getLoadFeatureKind(eFeature); featureKind == xlfkSingle || featureKind == xlfkMany {
-				l.textBuilder = &strings.Builder{}
+				if l.isNull() {
+					// as EMF's XMLHandler.handleFeature, which reads no text for an xsi:nil element:
+					// the feature is set to nil, or nil is added to its list (audit F08)
+					l.setFeatureValue(eObject, eFeature, nil, -1)
+				} else {
+					l.textBuilder = &strings.Builder{}
+				}
 				l.types = append(l.types, eFeature)
 				l.objects = append(l.objects, nil)
-			} else if l.GetAttributeValue(xsiURI, nilAttrib) == "true" {
+			} else if l.isNull() {
 				// An unsettable object feature set to nil, as the encoder writes it: no object is
 				// created, and a placeholder keeps the stack of objects in step with the elements.
 				if !eFeature.IsMany() {
@@ -571,6 +578,16 @@ func (l *Decoder) handleFeature(space string, local string) {
 		l.handleUnknownFeature(local)
 	}
 
+}
+
+// isNull returns whether the element has xsi:nil set to a true xsd:boolean ("true" or "1"), as EMF's
+// XMLHandler.isNull.
+func (l *Decoder) isNull() bool {
+	switch strings.TrimSpace(l.GetAttributeValue(xsiURI, nilAttrib)) {
+	case "true", "1":
+		return true
+	}
+	return false
 }
 
 // appendLoaded adds a decoded value to a many-valued feature without the duplicate scan, which

@@ -1,6 +1,8 @@
 package ecore
 
 import (
+	"errors"
+	"io"
 	"slices"
 	"strings"
 	"testing"
@@ -50,7 +52,8 @@ func TestResourceLoadNoCodec(t *testing.T) {
 	r := NewEResourceImpl()
 	r.SetURI(NewURI("model.xml"))
 	r.LoadWithReader(strings.NewReader(""), nil)
-	assert.False(t, r.IsLoaded())
+	// loaded with the error, as a failed reader: the load is not attempted again (audit D05)
+	assert.True(t, r.IsLoaded())
 	require.Equal(t, 1, r.GetErrors().Size())
 	assert.Equal(t, "Unable to find codec for 'model.xml': import \"github.com/masagroup/soft.go/codec/xml\"", diagnosticError(r.GetErrors()))
 
@@ -353,4 +356,47 @@ func TestResourceAttachedSkipsObjectsOfOtherResources(t *testing.T) {
 
 	r2.GetContents().Remove(container)
 	assert.True(t, slices.Equal([]EObject{container, sibling}, listener.detached), "detached %d objects, want container and sibling", len(listener.detached))
+}
+
+// failingURIHandler fails to create a reader, and counts the attempts.
+type failingURIHandler struct {
+	readers int
+}
+
+func (h *failingURIHandler) CanHandle(*URI) bool { return true }
+
+func (h *failingURIHandler) CreateReader(*URI) (io.ReadCloser, error) {
+	h.readers++
+	return nil, errors.New("no such file")
+}
+
+func (h *failingURIHandler) CreateWriter(*URI) (io.WriteCloser, error) {
+	return nil, errors.New("read only")
+}
+
+// A resource whose reader cannot be created is loaded, with the error, as EMF's ResourceImpl.load
+// which sets it loaded before rethrowing: it stayed not loaded, and each proxy resolution opened
+// the file again (audit D05).
+func TestResourceLoadReaderErrorIsLoaded(t *testing.T) {
+	handler := &failingURIHandler{}
+	converter := NewEURIConverterImpl()
+	converter.uriHandlers = NewImmutableEList([]any{handler})
+	rs := NewEResourceSetImpl()
+	rs.SetURIConverter(converter)
+
+	for range 10 {
+		assert.Nil(t, rs.GetEObject(NewURI("missing.xml#//@a.0"), true))
+	}
+	assert.Equal(t, 1, handler.readers, "the reader is created once")
+	require.Equal(t, 1, rs.GetResources().Size())
+	r := rs.GetResources().Get(0).(EResource)
+	assert.True(t, r.IsLoaded())
+	assert.False(t, r.IsLoading())
+	require.Equal(t, 1, r.GetErrors().Size())
+	assert.Equal(t, "Unable to create reader for 'missing.xml' :no such file", diagnosticError(r.GetErrors()))
+
+	// a caller retries with Unload then Load
+	r.Unload()
+	r.Load()
+	assert.Equal(t, 2, handler.readers)
 }

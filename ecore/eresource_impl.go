@@ -469,9 +469,7 @@ func (r *EResourceImpl) LoadWithOptions(options map[string]any) {
 		if uriConverter != nil && r.uri != nil {
 			rd, err := uriConverter.CreateReader(r.uri)
 			if err != nil {
-				errors := r.GetErrors()
-				errors.Clear()
-				errors.Add(NewEDiagnosticImpl("Unable to create reader for '"+r.uri.String()+"' :"+err.Error(), r.uri.String(), 0, 0))
+				r.loadFailed("Unable to create reader for '" + r.uri.String() + "' :" + err.Error())
 			} else if rd != nil {
 				r.LoadWithReader(rd, options)
 				if err := rd.Close(); err != nil {
@@ -486,13 +484,9 @@ func (r *EResourceImpl) LoadWithReader(rd io.Reader, options map[string]any) {
 	if !r.isLoaded {
 		codecs := r.GetCodecRegistry()
 		if codec := codecs.GetCodec(r.uri); codec == nil {
-			errors := r.GetErrors()
-			errors.Clear()
-			errors.Add(NewEDiagnosticImpl(codecNotFoundMessage(r.uri), r.uriString(), 0, 0))
+			r.loadFailed(codecNotFoundMessage(r.uri))
 		} else if decoder := codec.NewDecoder(r.AsEResource(), rd, options); decoder == nil {
-			errors := r.GetErrors()
-			errors.Clear()
-			errors.Add(NewEDiagnosticImpl("Unable to create decoder for '"+r.uriString()+"'", r.uriString(), 0, 0))
+			r.loadFailed("Unable to create decoder for '" + r.uriString() + "'")
 		} else {
 			r.isLoading = true
 			ri := r.AsEResourceInternal()
@@ -509,6 +503,23 @@ func (r *EResourceImpl) LoadWithReader(rd io.Reader, options map[string]any) {
 			}
 			r.isLoading = false
 		}
+	}
+}
+
+// loadFailed makes the resource loaded, with message as its only error, as EMF's ResourceImpl.load
+// does when the input stream cannot be created: the load is attempted once, it was attempted again
+// at each lookup of the resource in its set, each proxy resolution (audit D05). A caller that wants
+// to retry calls Unload then Load.
+func (r *EResourceImpl) loadFailed(message string) {
+	n := r.AsEResourceInternal().BasicSetLoaded(true, nil)
+	if r.warnings != nil {
+		r.warnings.Clear()
+	}
+	errors := r.GetErrors()
+	errors.Clear()
+	errors.Add(NewEDiagnosticImpl(message, r.uriString(), 0, 0))
+	if n != nil {
+		n.Dispatch()
 	}
 }
 

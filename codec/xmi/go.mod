@@ -3,8 +3,8 @@ module github.com/masagroup/soft.go/codec/xmi
 go 1.27.0
 
 require (
-	github.com/masagroup/soft.go v1.17.2
-	github.com/masagroup/soft.go/codec/xml v1.2.4
+	github.com/masagroup/soft.go v1.17.3
+	github.com/masagroup/soft.go/codec/xml v1.2.5
 	github.com/stretchr/testify v1.12.1
 )
 

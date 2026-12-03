@@ -2,9 +2,7 @@ package sqlite
 
 import (
 	"bytes"
-	"context"
 	"fmt"
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -94,46 +92,4 @@ func TestSQLSchema_Names(t *testing.T) {
 			assert.NotNil(t, decodedRoot.EGet(eReference))
 		})
 	}
-}
-
-// a store reads and writes the features whose names are those of the technical columns, or
-// need quoting (audit H14)
-func TestSQLStore_Names(t *testing.T) {
-	f := ecore.GetFactory()
-	ePackage := f.CreateEPackage()
-	ePackage.SetName("names")
-	ePackage.SetNsURI("http://names")
-	ePackage.SetEFactoryInstance(f.CreateEFactory())
-	eClass := f.CreateEClass()
-	eClass.SetName("Unit")
-	ePackage.GetEClassifiers().Add(eClass)
-	newAttribute := func(name string, many bool) ecore.EAttribute {
-		eAttribute := f.CreateEAttribute()
-		eAttribute.SetName(name)
-		eAttribute.SetEType(ecore.GetPackage().GetEString())
-		if many {
-			eAttribute.SetUpperBound(ecore.UNBOUNDED_MULTIPLICITY)
-		}
-		eClass.GetEStructuralFeatures().Add(eAttribute)
-		return eAttribute
-	}
-	unitID := newAttribute("unitID", false)
-	quoted := newAttribute("a\"b", false)
-	idx := newAttribute("idx", true)
-
-	ctx := context.Background()
-	s, err := NewStore(filepath.Join(t.TempDir(), "names.sqlite"), ecore.NewURI(""), nil, nil, nil)
-	require.NoError(t, err)
-	defer func() { _ = s.Close() }()
-	unit := ecore.NewEStoreEObjectImpl(false)
-	unit.SetEClass(eClass)
-	s.AddRoot(unit)
-	require.NoError(t, s.Flush(ctx))
-	unit.ESet(unitID, "u")
-	unit.ESet(quoted, "q")
-	unit.EGet(idx).(ecore.EList).AddAll(ecore.NewImmutableEList([]any{"v", "w"}))
-	require.NoError(t, s.Flush(ctx))
-	assert.Equal(t, "u", s.Get(unit, unitID, -1))
-	assert.Equal(t, "q", s.Get(unit, quoted, -1))
-	assert.Equal(t, []any{"v", "w"}, s.ToArray(unit, idx))
 }

@@ -132,11 +132,23 @@ func (d *Decoder) DecodeResource() {
 		return
 	}
 	objects := make([]any, 0, d.preallocation(size))
+	roots := make(map[ecore.EObject]struct{}, d.preallocation(size))
 	for i := 0; i < size; i++ {
 		var object ecore.EObject
 		if object, err = d.decodeObject(); err != nil {
 			return
 		}
+		// the encoder writes each root once, and no nil: a nil root was added to the contents, a
+		// root given twice was added once (audit G08)
+		if object == nil {
+			err = fmt.Errorf("invalid root %d: a resource holds no nil", i)
+			return
+		}
+		if _, isRoot := roots[object]; isRoot {
+			err = fmt.Errorf("invalid root %d: an object of class '%s' is already a root", i, object.EClass().GetName())
+			return
+		}
+		roots[object] = struct{}{}
 		objects = append(objects, object)
 	}
 	if err = checkSuperTypes(d.objects); err != nil {

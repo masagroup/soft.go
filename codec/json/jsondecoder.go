@@ -33,6 +33,10 @@ type Decoder struct {
 	errorFn         func(diagnostic ecore.EDiagnostic)
 	idAttributeName string
 	failed          bool // a syntax or read error stops the decoding
+	// DecodeObject: the "#" references are relative to the decoded root, as EncodeObject writes
+	// them (audit G09)
+	rootRelative bool
+	root         ecore.EObject
 }
 
 func NewDecoder(resource ecore.EResource, r io.Reader, options map[string]any) *Decoder {
@@ -68,6 +72,7 @@ func (d *Decoder) DecodeObject() (eObject ecore.EObject, err error) {
 			err = diagnostic
 		}
 	}
+	d.rootRelative = true
 	d.decodeTopObject()
 	return
 }
@@ -88,6 +93,7 @@ func (d *Decoder) decodeTopObject() {
 		d.packageRegistry = resourceSet.GetPackageRegistry()
 	}
 	if eObject := d.decodeObject(nil); eObject != nil {
+		d.root = eObject
 		d.attachFn(eObject)
 	}
 	if !d.failed {
@@ -293,7 +299,12 @@ func (d *Decoder) decodeReference(eObject ecore.EObject, eFeature ecore.EStructu
 // many-valued features.
 func (d *Decoder) resolveReferences() {
 	for _, reference := range d.references {
-		eTarget := d.getEObject(reference.fragment)
+		var eTarget ecore.EObject
+		if d.rootRelative {
+			eTarget = d.getRootEObject(reference.fragment)
+		} else {
+			eTarget = d.getEObject(reference.fragment)
+		}
 		if eTarget == nil {
 			d.error("Unresolved reference '" + reference.fragment + "'")
 			continue
@@ -512,4 +523,35 @@ func (d *Decoder) getEObject(fragment string) (eObject ecore.EObject) {
 		}
 	}()
 	return d.resource.GetEObject(fragment)
+}
+
+// getRootEObject returns the object at fragment relative to the decoded root, as EncodeObject
+// writes it: "/" for the root, "//" and the segments of the path from the root for one of its
+// descendants, as the fragments of a resource with a single root. It is nil if there is none: a
+// segment naming an unknown feature makes the object panic.
+func (d *Decoder) getRootEObject(fragment string) (eObject ecore.EObject) {
+	defer func() {
+		if recover() != nil {
+			eObject = nil
+		}
+	}()
+	if d.root == nil {
+		return nil
+	}
+	if fragment == "/" {
+		return d.root
+	}
+	path, isPath := strings.CutPrefix(fragment, "//")
+	if !isPath {
+		return nil
+	}
+	eObject = d.root
+	for segment := range strings.SplitSeq(path, "/") {
+		eInternal, _ := eObject.(ecore.EObjectInternal)
+		if eInternal == nil {
+			return nil
+		}
+		eObject = eInternal.EObjectForFragmentSegment(segment)
+	}
+	return eObject
 }

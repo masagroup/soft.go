@@ -245,3 +245,58 @@ func BenchmarkResourceErrorsAdd(b *testing.B) {
 		}
 	}
 }
+
+// unloadTestListener counts the objects detached from a resource.
+type unloadTestListener struct {
+	detached []EObject
+}
+
+func (l *unloadTestListener) Attached(EObject) {}
+
+func (l *unloadTestListener) Detached(object EObject) { l.detached = append(l.detached, object) }
+
+// Unload detaches the contents of the resource and makes them proxies, as EMF's doUnload: the
+// contents were dropped without telling the objects, which kept answering the resource, and the
+// listeners, which kept indexing them (audit D06).
+func TestResourceUnloadDetachesContents(t *testing.T) {
+	node := GetFactory().CreateEClass()
+	node.SetName("Node")
+	children := GetFactory().CreateEReference()
+	children.SetName("children")
+	children.SetEType(node)
+	children.SetUpperBound(-1)
+	children.SetContainment(true)
+	node.GetEStructuralFeatures().Add(children)
+
+	r := NewEResourceImpl()
+	r.SetURI(NewURI("file:///a.xml"))
+	listener := &unloadTestListener{}
+	r.GetResourceListeners().Add(listener)
+	root := NewDynamicEObjectImpl()
+	root.SetEClass(node)
+	child := NewDynamicEObjectImpl()
+	child.SetEClass(node)
+	root.EGet(children).(EList).Add(child)
+	adapter := NewMockEAdapter(t)
+	adapter.EXPECT().SetTarget(child).Once()
+	child.EAdapters().Add(adapter)
+	r.GetContents().Add(root)
+	require.True(t, r.IsLoaded())
+
+	adapter.EXPECT().NotifyChanged(mock.Anything).Maybe()
+	// unset by EAdapters().Clear() once it unsets the targets (audit A09)
+	adapter.EXPECT().UnSetTarget(child).Maybe()
+	r.Unload()
+	assert.False(t, r.IsLoaded())
+	assert.Equal(t, 0, r.GetContents().Size())
+	assert.Nil(t, root.EResource())
+	assert.Nil(t, child.EResource())
+	assert.ElementsMatch(t, []EObject{root, child}, listener.detached)
+	assert.Equal(t, "file:///a.xml#/", root.EProxyURI().String())
+	assert.Equal(t, "file:///a.xml#//@children.0", child.EProxyURI().String())
+	assert.True(t, child.EAdapters().Empty(), "the adapters are removed")
+
+	r.GetContents().Add(root)
+	assert.Equal(t, 1, r.GetContents().Size(), "an old root added back")
+	assert.Same(t, r, root.EResource())
+}

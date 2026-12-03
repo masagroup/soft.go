@@ -591,12 +591,16 @@ func (d *Decoder) decodeObjects(list ecore.EList, kind binaryFeatureKind) error 
 			objects[i-duplicateCount] = o
 		}
 
-		size -= existingSize
-		list.AddAll(ecore.NewImmutableEList(objects))
-		for i := range existingSize {
+		// as EMF's BinaryResourceImpl.loadEObjects: the new values are inserted at 0, before the
+		// values the opposite put in the list, which then move to their encoded positions. They were
+		// appended, and the list lost its encoded order. A value of the list that the encoded list
+		// does not hold (hostile input) stays after the others.
+		newCount := size - duplicateCount
+		list.InsertAll(0, ecore.NewImmutableEList(objects[:newCount]))
+		for i := range duplicateCount {
 			newPosition := indices[i]
-			oldPosition := size + i
-			if newPosition != oldPosition {
+			oldPosition := newCount + i
+			if newPosition != oldPosition && newPosition < list.Size() && oldPosition < list.Size() {
 				list.Move(oldPosition, newPosition)
 			}
 		}

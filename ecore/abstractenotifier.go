@@ -9,8 +9,6 @@
 
 package ecore
 
-import "slices"
-
 type notifierAdapterList struct {
 	BasicEList
 	notifier *AbstractENotifier
@@ -135,7 +133,9 @@ func (notifier *AbstractENotifier) ENotify(notification ENotification) {
 		case 1:
 			adapters.Get(0).(EAdapter).NotifyChanged(notification)
 		default:
-			for _, adapter := range slices.Clone(adapters.ToArray()) {
+			// copied in a buffer of the stack for a few adapters: no allocation per notification
+			var buffer [8]any
+			for _, adapter := range append(buffer[:0], adapters.ToArray()...) {
 				adapter.(EAdapter).NotifyChanged(notification)
 			}
 		}

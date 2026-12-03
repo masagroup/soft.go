@@ -20,10 +20,14 @@ type basicEObjectList struct {
 	oppositeReference EReference
 	// the class declaring the opposite of a generated list, read at its first inverse call
 	oppositeClass EClass
-	containment   bool
-	inverse       bool
-	opposite      bool
-	proxies       bool
+	// the opposite of the feature of a generated list, read at its first Contains (see
+	// getOppositeReference)
+	featureOpposite     EReference
+	featureOppositeRead bool
+	containment         bool
+	inverse             bool
+	opposite            bool
+	proxies             bool
 }
 
 func NewBasicEObjectList(owner EObjectInternal, featureID int, inverseFeatureID int, containment, inverse, opposite, proxies, unset bool) *basicEObjectList {
@@ -73,6 +77,88 @@ func (list *basicEObjectList) RemoveAll(collection Collection) bool {
 		e := list.data[i]
 		return e == a || list.resolve(i, e) == a
 	})
+}
+
+// Contains tells whether elem is in the list. As EMF EcoreEList.contains, a list of more than 4
+// objects answers without scanning its elements when the object tells it: the elements of a
+// containment list are the objects whose container is the owner through the feature of the list,
+// and the elements of a list whose opposite is single valued are the objects whose opposite is the
+// owner. Add and Insert call it on each element of a unique list.
+func (list *basicEObjectList) Contains(elem any) bool {
+	if len(list.data) > 4 {
+		if internal, _ := elem.(EObjectInternal); internal != nil {
+			if contains, known := list.containsFromObject(internal); known {
+				return contains
+			}
+		}
+	}
+	return list.IndexOf(elem) != -1
+}
+
+// containsFromObject tells whether internal is in the list from the container or the opposite of
+// internal, with known false when they do not tell it and the list must be scanned: a container
+// or an opposite that is a proxy, a containment of a proxy list whose object is directly in a
+// resource (it may be the resolution of a proxy of the list, as EMF), an object without the
+// opposite.
+func (list *basicEObjectList) containsFromObject(internal EObjectInternal) (contains bool, known bool) {
+	if !list.inverse || !ecorePackageReady.Load() {
+		return false, false
+	}
+	if list.containment {
+		eContainer := internal.EInternalContainer()
+		if eContainer == nil {
+			return false, !list.proxies || internal.EInternalResource() == nil
+		}
+		if eContainer != list.owner {
+			return false, !eContainer.EIsProxy()
+		}
+		if !list.opposite {
+			return EOPPOSITE_FEATURE_BASE-internal.EInternalContainerFeatureID() == list.featureID, true
+		}
+		featureID, baseClass := list.inverseFeatureIDOf(internal)
+		if baseClass != nil {
+			featureID = internal.EDerivedFeatureID(baseClass, featureID)
+		}
+		return internal.EInternalContainerFeatureID() == featureID, true
+	}
+	if !list.opposite {
+		return false, false
+	}
+	eOpposite := list.getOppositeReference()
+	if eOpposite == nil || eOpposite.IsMany() {
+		return false, false
+	}
+	featureID := internal.EClass().GetFeatureID(eOpposite)
+	if featureID == -1 {
+		return false, false
+	}
+	switch opposite := internal.EGetFromID(featureID, false).(type) {
+	case nil:
+		return false, true
+	case EObject:
+		if opposite == list.owner {
+			return true, true
+		}
+		return false, !opposite.EIsProxy()
+	}
+	return false, false
+}
+
+// getOppositeReference returns the opposite of the feature of the list, nil when it has none or
+// while the ecore package builds.
+func (list *basicEObjectList) getOppositeReference() EReference {
+	if list.oppositeReference != nil {
+		return list.oppositeReference
+	}
+	if !list.featureOppositeRead && ecorePackageReady.Load() {
+		if eClass := list.owner.EClass(); eClass != nil {
+			if eReference, _ := eClass.GetEStructuralFeature(list.featureID).(EReference); eReference != nil {
+				list.featureOpposite = eReference.GetEOpposite()
+			}
+			list.featureOppositeRead = true
+		}
+	}
+	return list.featureOpposite
 }
 
 func (list *basicEObjectList) IndexOf(elem any) int {

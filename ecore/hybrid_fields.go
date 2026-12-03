@@ -590,9 +590,10 @@ func (l *Layout) fieldOf(o HybridRoot, featureID int) (field, *BlockRef) {
 }
 
 // EGetFromID returns the value of the feature featureID of o: the one of its typed field, for a
-// feature held by one (a reference only when resolving), else the reflective read of soft.go.
+// feature held by one (a reference or a list only when resolving), else the reflective read of
+// soft.go: the list that does not resolve its proxies for a list of references (audit E12).
 func (l *Layout) EGetFromID(o HybridRoot, featureID int, resolve bool) any {
-	if f, r := l.fieldOf(o, featureID); f != nil && (resolve || f.info().flags&Reference == 0) {
+	if f, r := l.fieldOf(o, featureID); f != nil && (resolve || f.info().flags&(Reference|list) == 0) {
 		return f.valueOf(o, r)
 	}
 	return o.EBaseGetFromID(featureID, resolve)

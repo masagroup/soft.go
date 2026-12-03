@@ -204,3 +204,55 @@ func TestListField_LoadPanicGivesTheFieldBack(t *testing.T) {
 	}
 	assert.NotNil(t, o.fields.Published(1<<0), "the name is still published")
 }
+
+// hybridTestGroupClass is a class with a list of references resolving their proxies.
+var hybridTestGroupClass = sync.OnceValue(func() EClass {
+	f := GetFactory()
+	c := f.CreateEClass()
+	c.SetName("Group")
+	members := f.CreateEReference()
+	members.SetName("members")
+	members.SetEType(c)
+	members.SetUpperBound(UNBOUNDED_MULTIPLICITY)
+	members.SetResolveProxies(true)
+	c.GetEStructuralFeatures().Add(members)
+	return c
+})
+
+// hybridTestGroup is hybridTestGroupClass with the field of its list, relying on the reflective
+// methods of HybridEObjectImpl.
+type hybridTestGroup struct {
+	HybridEObjectImpl
+	fields Fields[hybridTestGroupFields]
+}
+
+type hybridTestGroupFields struct {
+	FieldsHeader
+	members EList
+}
+
+var (
+	hybridTestGroupLevel = NewLevel[hybridTestGroupFields](hybridTestGroupClass,
+		unsafe.Offsetof(hybridTestGroup{}.fields)-unsafe.Offsetof(hybridTestGroup{}.HybridEObjectImpl))
+	_                     = List(hybridTestGroupLevel, 0, 0, unsafe.Offsetof(hybridTestGroupFields{}.members))
+	hybridTestGroupLayout = NewLayout(nil, hybridTestGroupLevel)
+)
+
+func (o *hybridTestGroup) ELayout() *Layout { return hybridTestGroupLayout }
+
+// The list of references of a field read without resolving is the list that does not resolve its
+// proxies, as AbstractEObject.EGetFromID returns it (audit E12).
+func TestLayout_EGetFromIDUnresolvedList(t *testing.T) {
+	o := new(hybridTestGroup)
+	o.SetInterfaces(o)
+	o.Initialize()
+	o.SetEClass(hybridTestGroupClass())
+	o.SetEStore(newHybridTestStore())
+	members := hybridTestGroupClass().GetEStructuralFeature(0)
+
+	resolving := o.EGetResolve(members, true)
+	require.IsType(t, &EStoreList{}, resolving)
+	unresolved := o.EGetResolve(members, false)
+	assert.IsType(t, &unResolvedEStoreList{}, unresolved)
+	assert.Equal(t, resolving.(EObjectList).GetUnResolvedList(), unresolved)
+}

@@ -15,6 +15,7 @@ import (
 	"fmt"
 	"io"
 	"strings"
+	"unicode/utf8"
 
 	"golang.org/x/net/html/charset"
 	"golang.org/x/text/encoding"
@@ -101,4 +102,30 @@ func escapeAttribute(s string) string {
 // escapeContent escapes s as the content of an element
 func escapeContent(s string) string {
 	return contentEscaper.Replace(s)
+}
+
+// invalidXMLCharacter returns a message telling the first character of s that no XML document can
+// hold, as EMF's XMLSaveImpl.Escape reports it: a character outside the Char production of XML
+// 1.0 (a control character other than tab, line feed and carriage return, U+FFFE, U+FFFF...) or
+// invalid UTF-8. It returns "" when s can be written.
+func invalidXMLCharacter(s string) string {
+	for i, r := range s {
+		if r == utf8.RuneError {
+			if _, size := utf8.DecodeRuneInString(s[i:]); size == 1 {
+				return fmt.Sprintf("Invalid UTF-8 (byte 0x%X) was found", s[i])
+			}
+		}
+		if !isXMLCharacter(r) {
+			return fmt.Sprintf("An invalid XML character (Unicode: 0x%X) was found", r)
+		}
+	}
+	return ""
+}
+
+// isXMLCharacter reports whether r is in the Char production of XML 1.0
+func isXMLCharacter(r rune) bool {
+	return r == 0x09 || r == 0x0A || r == 0x0D ||
+		(r >= 0x20 && r <= 0xD7FF) ||
+		(r >= 0xE000 && r <= 0xFFFD) ||
+		(r >= 0x10000 && r <= 0x10FFFF)
 }

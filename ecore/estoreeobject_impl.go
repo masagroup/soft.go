@@ -123,13 +123,15 @@ func (o *EStoreEObjectImpl) SetEStoreLocked(newStore EStore) {
 	cache := current.isCache()
 	old := o.reconfigure(newStore, cache, func(values []cachedFeatureValue) []cachedFeatureValue {
 		if newStore == nil {
-			if !cache {
-				// build cache with previous store
-				values = slices.Clone(values)
-				for featureID := range o.EClass().GetFeatureCount() {
-					if eFeature := o.eDynamicFeature(featureID); !eFeature.IsTransient() && !eFeature.IsMany() {
-						values = setFeatureValue(values, featureID, oldStore.Get(o.AsEObject(), eFeature, NO_INDEX))
+			// build cache with previous store: all the single values when not caching, the ones
+			// not cached yet when caching, which were lost (audit I08)
+			values = slices.Clone(values)
+			for featureID := range o.EClass().GetFeatureCount() {
+				if eFeature := o.eDynamicFeature(featureID); !eFeature.IsTransient() && !eFeature.IsMany() {
+					if cache && slices.ContainsFunc(values, func(v cachedFeatureValue) bool { return v.featureID == featureID }) {
+						continue
 					}
+					values = setFeatureValue(values, featureID, oldStore.Get(o.AsEObject(), eFeature, NO_INDEX))
 				}
 			}
 			return values
@@ -145,20 +147,21 @@ func (o *EStoreEObjectImpl) SetEStoreLocked(newStore EStore) {
 	if newStore != nil {
 		// set container in store
 		o.setContainerInStore()
+	}
 
-		// set children collection store: the lists, and the lists of the maps, which were not bound
-		// and kept writing to no store (audit E03)
-		for _, v := range old {
-			if storeList := storeListOf(v.value); storeList != nil {
-				if o.lockedLists != nil && slices.Contains(*o.lockedLists, storeList) {
-					// locked with the object by Lock
-					storeList.SetEStoreLocked(newStore)
-				} else {
-					storeList.SetEStore(newStore)
-				}
-				if storeMap, _ := v.value.(*EStoreMap); storeMap != nil {
-					storeMap.resetIndex()
-				}
+	// set children collection store: the lists, and the lists of the maps, which were not bound
+	// and kept writing to no store (audit E03). Without store, they read their elements from the
+	// previous one, which they kept writing to (audit I08)
+	for _, v := range old {
+		if storeList := storeListOf(v.value); storeList != nil {
+			if o.lockedLists != nil && slices.Contains(*o.lockedLists, storeList) {
+				// locked with the object by Lock
+				storeList.SetEStoreLocked(newStore)
+			} else {
+				storeList.SetEStore(newStore)
+			}
+			if storeMap, _ := v.value.(*EStoreMap); storeMap != nil {
+				storeMap.resetIndex()
 			}
 		}
 	}

@@ -2010,8 +2010,26 @@ func postOrderIterator(object ecore.EObject) iter.Seq[ecore.EObject] {
 	}
 }
 
+// detach detaches object, whose id the store forgets, from the store: an object that keeps no id
+// of its own (Object) is encoded again with a new id when written again, and read through its
+// store, it read the rows of the new id, which do not exist yet, and was encoded empty (audit I08).
+// Detached, it keeps its values, which the store gives it, and is read as any object.
+func (s *Store) detach(object ecore.EObject) {
+	if _, isSQLObject := object.(Object); isSQLObject {
+		// encoded again with its own id, whose rows hold its values
+		return
+	}
+	if storeObject, _ := object.(ecore.EStoreProvider); storeObject != nil && storeObject.GetEStore() == ecore.EStore(s) {
+		// as encodeObject, the writer may wait for the lock of the object
+		s.lockWaitStart.Store(time.Now().UnixNano())
+		storeObject.SetEStore(nil)
+		s.lockWaitStart.Store(0)
+	}
+}
+
 // UnRegister forgets the ids of object, and of its contents if withContents, once the
-// operations before it are executed : the objects are encoded again when written again
+// operations before it are executed : the objects are encoded again when written again, the
+// objects without id of their own detached from the store with their values
 func (s *Store) UnRegister(object ecore.EObject, withContents bool) *promise.Promise[any] {
 	// the objects are collected now, in the caller's goroutine : walking the contents locks
 	// the objects, and a reader may hold one while it waits for the writer
@@ -2022,6 +2040,10 @@ func (s *Store) UnRegister(object ecore.EObject, withContents bool) *promise.Pro
 		objects = slices.Collect(postOrderIterator(object))
 	}
 	op := newOperation("UnRegister", operationWrite, object, nil, -1, nil, func() (any, error) {
+		// detached first, while their ids read their values from the store
+		for _, object := range objects {
+			s.detach(object)
+		}
 		for _, object := range objects {
 			s.sqlIDManager.ClearObjectID(object)
 		}

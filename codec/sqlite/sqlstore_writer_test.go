@@ -1538,3 +1538,51 @@ func TestSQLStore_Writer_EncodeObject_ReaderHoldingObject(t *testing.T) {
 	}
 	require.NoError(t, s.Flush(context.Background()))
 }
+
+// a store object without id of its own, unregistered then added again, is encoded with its
+// values: it was read through the store with its new id, whose rows did not exist yet, and
+// encoded empty (audit I08)
+func TestSQLStore_Writer_UnRegisteredObjectAddedAgain(t *testing.T) {
+	ePackage := loadPackage("library.complex.ecore")
+	require.NotNil(t, ePackage)
+	libraryClass, _ := ePackage.GetEClassifier("Library").(ecore.EClass)
+	require.NotNil(t, libraryClass)
+	booksFeature := libraryClass.GetEStructuralFeatureFromName("books")
+	require.NotNil(t, booksFeature)
+	bookClass, _ := ePackage.GetEClassifier("Book").(ecore.EClass)
+	require.NotNil(t, bookClass)
+	titleFeature := bookClass.GetEStructuralFeatureFromName("title")
+	require.NotNil(t, titleFeature)
+
+	for _, cache := range []bool{false, true} {
+		ctx := context.Background()
+		s, err := NewStore(filepath.Join(t.TempDir(), "library.sqlite"), ecore.NewURI(""), nil, nil, nil)
+		require.NoError(t, err)
+
+		library := ecore.NewEStoreEObjectImpl(false)
+		library.SetEClass(libraryClass)
+		s.AddRoot(library)
+		require.NoError(t, s.Flush(ctx))
+		books := library.EGet(booksFeature).(ecore.EList)
+
+		book := ecore.NewEStoreEObjectImpl(cache)
+		book.SetEClass(bookClass)
+		book.ESet(titleFeature, "T")
+		books.Add(book)
+		require.NoError(t, s.Flush(ctx))
+		// the title is in the store only
+		book.ClearCache()
+
+		books.Remove(book)
+		_, err = s.UnRegister(book, true).Await(ctx)
+		require.NoError(t, err)
+		require.NoError(t, s.Flush(ctx))
+		assert.Equal(t, "T", book.EGet(titleFeature), "cache %v: detached with its values", cache)
+
+		books.Add(book)
+		require.NoError(t, s.Flush(ctx))
+		book.ClearCache()
+		assert.Equal(t, "T", book.EGet(titleFeature), "cache %v: encoded with its values", cache)
+		require.NoError(t, s.Close())
+	}
+}

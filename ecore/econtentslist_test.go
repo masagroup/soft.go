@@ -180,3 +180,17 @@ func (suite *EContentsListIteratorTestSuite) TestIteratorManyFilled() {
 func TestEContentsListIterator(t *testing.T) {
 	suite.Run(t, &EContentsListIteratorTestSuite{})
 }
+
+func TestEContentsListGetBounds(t *testing.T) {
+	// an index out of bounds panics with the index, as the other lists (audit B11)
+	m := newDerivedReferencesModel()
+	library := m.eFactory.Create(m.libraryClass)
+	first := m.eFactory.Create(m.itemClass)
+	second := m.eFactory.Create(m.itemClass)
+	library.EGet(m.items).(EList).AddAll(NewImmutableEList([]any{first, second}))
+	contents := library.EContents()
+	assert.Equal(t, first, contents.Get(0))
+	assert.Equal(t, second, contents.Get(1))
+	assert.PanicsWithValue(t, "Index out of bounds: index=-1 size=2", func() { contents.Get(-1) })
+	assert.PanicsWithValue(t, "Index out of bounds: index=2 size=2", func() { contents.Get(2) })
+}

@@ -1,6 +1,9 @@
 package ecore
 
-import "iter"
+import (
+	"iter"
+	"strconv"
+)
 
 type eContentsList struct {
 	emptyImmutableEList
@@ -84,13 +87,22 @@ func newEContentsList(o EObject, features EList, resolve bool) *eContentsList {
 	}
 }
 
-// Get an element of the array
+// Get returns the element at index, iterating the values of the features. An index out of bounds
+// panics as the other lists: a negative one returned the first element (audit B11).
 func (l *eContentsList) Get(index int) any {
-	it := l.Iterator()
-	for range index {
-		it.Next()
+	if index >= 0 {
+		it := l.Iterator()
+		for range index {
+			if !it.HasNext() {
+				break
+			}
+			it.Next()
+		}
+		if it.HasNext() {
+			return it.Next()
+		}
 	}
-	return it.Next()
+	panic("Index out of bounds: index=" + strconv.Itoa(index) + " size=" + strconv.Itoa(l.Size()))
 }
 
 // Size count the number of element in the array

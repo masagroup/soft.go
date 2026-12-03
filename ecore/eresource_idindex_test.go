@@ -146,3 +146,27 @@ func BenchmarkEResourceGetObjectByIDMissOnIDlessTree(b *testing.B) {
 		}
 	}
 }
+
+// While loading, an object attached before its id is set is found by its id: the index, filled
+// as the objects are attached, missed it until the end of the load, and a decoder attaching an
+// object before setting its id attribute left the references to it unresolved (audit D07). Once
+// rescanned, a miss does not rescan again until an object without id is attached.
+func TestEResourceGetObjectByIDWhileLoadingIDSetAfterAttach(t *testing.T) {
+	m := newIDModel(1)
+	resource := m.resource.(*EResourceImpl)
+	resource.SetLoading(true)
+	require.NotNil(t, m.resource.GetEObject("id0"), "the first lookup builds the index")
+
+	late := m.pkg.GetEFactoryInstance().Create(m.item)
+	m.resource.GetContents().Add(late)
+	late.ESet(m.id, "late")
+	assert.Same(t, late, m.resource.GetEObject("late"))
+
+	scanned := reflect.ValueOf(resource.idIndex).Pointer()
+	assert.Nil(t, m.resource.GetEObject("forward"))
+	assert.Equal(t, scanned, reflect.ValueOf(resource.idIndex).Pointer(), "a miss did not rescan")
+	m.add("indexed")
+	assert.Nil(t, m.resource.GetEObject("forward"))
+	assert.Equal(t, scanned, reflect.ValueOf(resource.idIndex).Pointer(), "an object attached with its id is indexed")
+	resource.SetLoading(false)
+}

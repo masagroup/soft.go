@@ -194,6 +194,34 @@ func TestBasicEObjectListGetProxyContainment(t *testing.T) {
 	mock.AssertExpectationsForObjects(t, mockAdapter, mockObject, mockOwner, mockResolved)
 }
 
+// A scan of a list of proxies compares their resolutions without changing the list, as EMF's
+// EcoreEList.indexOf: adding an object to a list of proxies does not resolve them (audit B08).
+func TestBasicEObjectListIndexOfDoesNotResolve(t *testing.T) {
+	mockOwner := NewMockEObjectInternal(t)
+	mockOwner.EXPECT().EDeliver().Return(false).Maybe()
+	list := NewBasicEObjectList(mockOwner, 1, 2, false, false, false, true, false)
+	mockProxy := NewMockEObjectInternal(t)
+	list.Add(mockProxy)
+
+	mockResolved := NewMockEObjectInternal(t)
+	mockOther := NewMockEObjectInternal(t)
+	mockProxy.EXPECT().EIsProxy().Return(true)
+	mockOwner.EXPECT().EResolveProxy(mockProxy).Return(mockResolved)
+	list.Add(mockOther)
+	assert.Equal(t, []any{mockProxy, mockOther}, list.GetUnResolvedList().ToArray())
+
+	assert.Equal(t, 0, list.IndexOf(mockResolved))
+	assert.True(t, list.Contains(mockResolved))
+	assert.Equal(t, mockProxy, list.GetUnResolvedList().Get(0))
+
+	list.RemoveAll(NewImmutableEList([]any{mockOther}))
+	assert.Equal(t, []any{mockProxy}, list.GetUnResolvedList().ToArray())
+
+	// the removal of the resolved object removes its proxy
+	assert.True(t, list.Remove(mockResolved))
+	assert.True(t, list.Empty())
+}
+
 func TestBasicEObjectListRemoveAll(t *testing.T) {
 	mockOwner := NewMockEObjectInternal(t)
 	mockOwner.EXPECT().EDeliver().Return(false)

@@ -72,10 +72,30 @@ func (list *basicEObjectList) GetUnResolvedList() EList {
 	return list
 }
 
+// RemoveAll removes the elements of collection, a proxy of the list matching its resolution. Each
+// proxy is resolved once to be compared, and replaced in the list only when it is removed: the
+// other proxies stay unresolved (audit B08).
 func (list *basicEObjectList) RemoveAll(collection Collection) bool {
+	resolvedIndex, resolved := -1, any(nil)
 	return list.doRemoveAll(collection, func(i int, a any) bool {
 		e := list.data[i]
-		return e == a || list.resolve(i, e) == a
+		if e == a {
+			return true
+		}
+		if !list.proxies {
+			return false
+		}
+		if resolvedIndex != i {
+			resolvedIndex, resolved = i, list.resolveToCompare(e)
+		}
+		if resolved != a {
+			return false
+		}
+		// the removed element is the resolved object, as its inverse and its notification
+		if resolved != e {
+			list.setResolved(i, e, resolved)
+		}
+		return true
 	})
 }
 
@@ -161,13 +181,42 @@ func (list *basicEObjectList) getOppositeReference() EReference {
 	return list.featureOpposite
 }
 
+// IndexOf returns the index of elem, as EMF's EcoreEList.indexOf: the elements are compared first,
+// then the resolutions of the proxies, which are resolved to be compared but not replaced in the
+// list. A scan, such as the Contains of an Add to a unique list, does not resolve the list (audit
+// B08).
 func (list *basicEObjectList) IndexOf(elem any) int {
+	if index := slices.Index(list.data, elem); index != -1 || !list.proxies {
+		return index
+	}
 	for i, value := range list.data {
-		if value == elem || (list.proxies && list.resolve(i, value) == elem) {
+		if list.resolveToCompare(value) == elem {
 			return i
 		}
 	}
 	return -1
+}
+
+// Remove removes elem. A proxy matching elem by its resolution is replaced by it first, as the
+// RemoveAll: the inverse and the notification of the removal are those of the resolved object.
+func (list *basicEObjectList) Remove(elem any) bool {
+	index := list.IndexOf(elem)
+	if index == -1 {
+		return false
+	}
+	if e := list.data[index]; e != elem {
+		list.setResolved(index, e, elem)
+	}
+	list.asInternal().DoRemove(index)
+	return true
+}
+
+// resolveToCompare returns the resolution of a proxy element, without changing the list
+func (list *basicEObjectList) resolveToCompare(value any) any {
+	if eObject, _ := value.(EObject); eObject != nil {
+		return list.resolveProxy(eObject)
+	}
+	return value
 }
 
 func (list *basicEObjectList) DoGet(index int) any {
@@ -187,19 +236,24 @@ func (list *basicEObjectList) resolve(index int, object any) any {
 	if eObject, _ := object.(EObject); eObject != nil {
 		resolved := list.resolveProxy(eObject)
 		if resolved != object {
-			list.BasicEList.DoSet(index, resolved)
-			var notifications ENotificationChain
-			if list.containment {
-				notifications = list.interfaces.(internalENotifyingList).InverseRemove(object, notifications)
-				if resolvedInternal, _ := resolved.(EObjectInternal); resolvedInternal != nil && resolvedInternal.EInternalContainer() == nil {
-					notifications = list.interfaces.(internalENotifyingList).InverseAdd(resolved, notifications)
-				}
-			}
-			list.createAndDispatchNotification(notifications, RESOLVE, object, resolved, index)
+			list.setResolved(index, object, resolved)
 		}
 		return resolved
 	}
 	return object
+}
+
+// setResolved replaces the proxy object at index by its resolution resolved, and notifies it
+func (list *basicEObjectList) setResolved(index int, object any, resolved any) {
+	list.BasicEList.DoSet(index, resolved)
+	var notifications ENotificationChain
+	if list.containment {
+		notifications = list.interfaces.(internalENotifyingList).InverseRemove(object, notifications)
+		if resolvedInternal, _ := resolved.(EObjectInternal); resolvedInternal != nil && resolvedInternal.EInternalContainer() == nil {
+			notifications = list.interfaces.(internalENotifyingList).InverseAdd(resolved, notifications)
+		}
+	}
+	list.createAndDispatchNotification(notifications, RESOLVE, object, resolved, index)
 }
 
 func (list *basicEObjectList) resolveProxy(eObject EObject) EObject {

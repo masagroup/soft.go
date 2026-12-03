@@ -9,14 +9,18 @@
 
 package ecore
 
+import "sync/atomic"
+
 // notifierAdapterList is the adapters of a notifier, a copy on write list as EMF's
 // BasicNotifierImpl.EAdapterList: ToArray gives the data of the list, which is copied when changed
 // in place after it was given. The notifications are sent to it.
 type notifierAdapterList struct {
 	BasicEList
 	notifier *AbstractENotifier
-	// safe is true when data was given by ToArray: a change in place copies it first
-	safe bool
+	// safe is true when data was given by ToArray: a change in place copies it first. Atomic and
+	// set once: notifications sent to an object by several goroutines at the same time only read
+	// the list, as before the copy on write.
+	safe atomic.Bool
 }
 
 type notifierNotification struct {
@@ -59,16 +63,18 @@ func newNotifierAdapterList(notifier *AbstractENotifier) *notifierAdapterList {
 // ToArray returns the adapters of the list, unchanged by the changes of the list, as EMF's
 // EAdapterList.data: a change in place copies the data first.
 func (l *notifierAdapterList) ToArray() []any {
-	l.safe = true
+	if !l.safe.Load() {
+		l.safe.Store(true)
+	}
 	return l.data
 }
 
 // ensureSafety copies the data given by ToArray before it is changed in place. An add
 // appends after the given length and a clear replaces the data: neither changes the given data.
 func (l *notifierAdapterList) ensureSafety() {
-	if l.safe {
+	if l.safe.Load() {
 		l.data = append(make([]any, 0, cap(l.data)), l.data...)
-		l.safe = false
+		l.safe.Store(false)
 	}
 }
 

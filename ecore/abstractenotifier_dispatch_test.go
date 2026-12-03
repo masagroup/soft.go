@@ -10,6 +10,8 @@
 package ecore
 
 import (
+	"sync"
+	"sync/atomic"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -109,4 +111,37 @@ func TestENotify_AdaptersChangedInPlaceDuringDispatch(t *testing.T) {
 	o.EAdapters().Clear()
 	o.ESet(name, "y")
 	assert.Empty(t, calls)
+}
+
+type countingTestAdapter struct {
+	AbstractEAdapter
+	count atomic.Int64
+}
+
+func (a *countingTestAdapter) NotifyChanged(notification ENotification) {
+	a.count.Add(1)
+}
+
+// notifications sent to an object by several goroutines at the same time only read its adapters
+// (go test -race)
+func TestENotify_Concurrent(t *testing.T) {
+	o := NewDynamicEObjectImpl()
+	adapters := []*countingTestAdapter{{}, {}, {}}
+	for _, a := range adapters {
+		o.EAdapters().Add(a)
+	}
+	notification := NewNotificationByFeatureID(o, SET, -1, nil, nil, NO_INDEX)
+	const goroutines, notifications = 4, 1000
+	var wg sync.WaitGroup
+	for range goroutines {
+		wg.Go(func() {
+			for range notifications {
+				o.ENotify(notification)
+			}
+		})
+	}
+	wg.Wait()
+	for _, a := range adapters {
+		assert.Equal(t, int64(goroutines*notifications), a.count.Load())
+	}
 }

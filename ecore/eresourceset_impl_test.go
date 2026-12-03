@@ -155,3 +155,22 @@ func TestEResourceSet_CoexistingImplementations(t *testing.T) {
 	assert.Nil(t, GetPackageRegistry().GetPackage(nsURI))
 	assert.Nil(t, GetPackageRegistry().GetFactory(nsURI))
 }
+
+// GetResource looks in the resources of the set before the package registry, as EMF (audit D14): a
+// resource of the set with the uri of a registered package is the resource of that uri
+func TestEResourceSet_GetResourceBeforeRegistry(t *testing.T) {
+	nsURI := "http://www.masagroup.net/soft/test/getresource"
+	uri := NewURI(nsURI)
+	ePackage := newCoexistingDynamicPackage(nsURI)
+	require.NotNil(t, ePackage.EResource())
+	rs := NewEResourceSetImpl()
+	rs.GetPackageRegistry().RegisterPackage(ePackage)
+
+	// the registry answers a uri no resource of the set has
+	assert.Same(t, ePackage.EResource(), rs.GetResource(uri, false))
+
+	// a resource of the set comes first, found by its uri and by a uri of the same text
+	resource := rs.CreateResource(uri)
+	assert.Same(t, resource, rs.GetResource(uri, false))
+	assert.Same(t, resource, rs.GetResource(NewURI(nsURI), false))
+}

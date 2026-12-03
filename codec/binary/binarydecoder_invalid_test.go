@@ -65,6 +65,11 @@ func TestBinaryDecoder_InvalidInput(t *testing.T) {
 			concat(firstEcoreObject("EPackage"), []any{1, "eClassifiers", 1}, newEcoreObject(1, 1, "EAnnotation"), []any{0}),
 			"is not a 'EClassifier'",
 		},
+		// a class found valid for a feature is not checked again: the next one still is
+		"object of another class after a valid one in a list": {
+			concat(firstEcoreObject("EPackage"), []any{1, "eClassifiers", 2}, newEcoreObject(1, 1, "EClass"), newEcoreObject(2, 2, "EAnnotation"), []any{0}),
+			"is not a 'EClassifier'",
+		},
 		"object of another class in a map": {
 			concat(firstEcoreObject("EAnnotation"), []any{1, "details", 1}, newEcoreObject(1, 1, "EClass"), []any{0}),
 			"is not a 'EStringToStringMapEntry'",

@@ -41,6 +41,7 @@ type binaryDecoderFeatureData struct {
 	eFactory    ecore.EFactory
 	eDataType   ecore.EDataType
 	eClass      ecore.EClass // the class of the objects of a reference, nil for any object
+	validClass  ecore.EClass // the last class of an object found valid for eClass
 	featureID   int
 	featureKind binaryFeatureKind
 }
@@ -553,9 +554,15 @@ func (d *Decoder) decodeReferencedObject(featureData *binaryDecoderFeatureData) 
 		return nil, err
 	}
 	if eObject != nil {
-		// an object of another class panicked in the setter or in the list (audit G05)
-		if eClass := featureData.eClass; eClass != nil && !isOfType(eObject.EClass(), eClass) {
-			return nil, fmt.Errorf("invalid value of feature '%s': an object of class '%s' is not a '%s'", featureData.eFeature.GetName(), eObject.EClass().GetName(), eClass.GetName())
+		// an object of another class panicked in the setter or in the list (audit G05). The objects of
+		// a feature are mostly of one class: a class found valid is not checked again
+		if eClass := featureData.eClass; eClass != nil {
+			if objectClass := eObject.EClass(); objectClass != eClass && objectClass != featureData.validClass {
+				if !isOfType(objectClass, eClass) {
+					return nil, fmt.Errorf("invalid value of feature '%s': an object of class '%s' is not a '%s'", featureData.eFeature.GetName(), objectClass.GetName(), eClass.GetName())
+				}
+				featureData.validClass = objectClass
+			}
 		}
 		switch featureData.featureKind {
 		case bfkObjectContainer, bfkObjectContainerProxy:

@@ -5,9 +5,9 @@ go 1.27.0
 require (
 	github.com/chebyrash/promise v0.0.0-20260915144232-ce593674804a
 	github.com/davecgh/go-spew v1.1.1
-	github.com/masagroup/soft.go v1.16.0
-	github.com/masagroup/soft.go/codec/xmi v1.1.1
-	github.com/masagroup/soft.go/codec/xml v1.2.0
+	github.com/masagroup/soft.go v1.17.0
+	github.com/masagroup/soft.go/codec/xmi v1.1.2
+	github.com/masagroup/soft.go/codec/xml v1.2.1
 	github.com/oklog/ulid/v2 v2.1.2
 	github.com/panjf2000/ants/v2 v2.12.1
 	github.com/petermattis/goid v0.0.0-20261109124353-7cfa343ad0ab

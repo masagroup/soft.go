@@ -3,7 +3,7 @@ module github.com/masagroup/soft.go/codec/xml
 go 1.27.0
 
 require (
-	github.com/masagroup/soft.go v1.16.0
+	github.com/masagroup/soft.go v1.17.0
 	github.com/stretchr/testify v1.12.1
 	golang.org/x/net v0.62.0
 	golang.org/x/text v0.44.0

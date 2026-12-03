@@ -181,3 +181,29 @@ func (l *eContentsList) GetUnResolvedList() EList {
 	}
 	return l
 }
+
+// each calls f with each object of the list, its proxies resolved when resolve, whatever the
+// resolution of the list: the contents of an object, without an unresolved view nor iterators. A
+// content adapter reads so the contents of each object it is set on or removed from.
+func (l *eContentsList) each(resolve bool, f func(EObject)) {
+	for _, feature := range l.features.ToArray() {
+		eFeature := feature.(EStructuralFeature)
+		value, read := eGetIfSet(l.o, eFeature, resolve, true)
+		if !read {
+			continue
+		}
+		if !eFeature.IsMany() {
+			if child, _ := value.(EObject); child != nil {
+				f(child)
+			}
+			continue
+		}
+		values := value.(EList)
+		if objects, _ := values.(EObjectList); objects != nil && !resolve {
+			values = objects.GetUnResolvedList()
+		}
+		for i := 0; i < values.Size(); i++ {
+			f(values.Get(i).(EObject))
+		}
+	}
+}

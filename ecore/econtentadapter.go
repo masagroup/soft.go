@@ -40,20 +40,33 @@ func (adapter *EContentAdapter) NotifyChanged(notification ENotification) {
 	adapter.selfAdapt(notification)
 }
 
+// eachContent calls f with each object of contents, the contents of an object, its proxies
+// resolved when resolve. The contents of the objects of the library are walked without the views
+// and iterators of an EContents list: a content adapter walks the contents of every object it is
+// set on, and of every object it is removed from.
+func eachContent(contents EList, resolve bool, f func(ENotifier)) {
+	if l, _ := contents.(*eContentsList); l != nil {
+		l.each(resolve, func(child EObject) { f(child) })
+		return
+	}
+	if l, _ := contents.(EObjectList); l != nil && !resolve {
+		contents = l.GetUnResolvedList()
+	}
+	for it := contents.Iterator(); it.HasNext(); {
+		notifier, _ := it.Next().(ENotifier)
+		f(notifier)
+	}
+}
+
 func (adapter *EContentAdapter) SetTarget(notifier ENotifier) {
 	adapter.AbstractEAdapter.SetTarget(notifier)
-	if eObject, _ := notifier.(EObject); eObject != nil && !adapter.resolveProxies {
-		l := eObject.EContents().(EObjectList)
-		l = l.GetUnResolvedList().(EObjectList)
-		for it := l.Iterator(); it.HasNext(); {
-			// proxies included: the RESOLVE branch moves the adapter to the resolved object
-			adapter.addAdapter(it.Next().(ENotifier))
-		}
+	if eObject, _ := notifier.(EObject); eObject != nil {
+		// a non resolving adapter adapts the proxies: the RESOLVE branch moves the adapter to the
+		// resolved object
+		eachContent(eObject.EContents(), adapter.resolveProxies, adapter.addAdapter)
 	} else {
 		var it EIterator
 		switch t := notifier.(type) {
-		case EObject:
-			it = t.EContents().Iterator()
 		case EResource:
 			it = t.GetContents().Iterator()
 		case EResourceSet:
@@ -70,15 +83,10 @@ func (adapter *EContentAdapter) UnSetTarget(notifier ENotifier) {
 	adapter.AbstractEAdapter.UnSetTarget(notifier)
 	switch t := notifier.(type) {
 	case EObject:
-		contents := t.EContents()
-		if l, _ := contents.(EObjectList); l != nil && !adapter.resolveProxies {
-			// do not resolve the proxies to remove a non resolving adapter
-			contents = l.GetUnResolvedList()
-		}
-		for it := contents.Iterator(); it.HasNext(); {
-			notifier, _ := it.Next().(ENotifier)
+		// a non resolving adapter is removed without resolving the proxies
+		eachContent(t.EContents(), adapter.resolveProxies, func(notifier ENotifier) {
 			adapter.removeAdapterWithChecks(notifier, false, true)
-		}
+		})
 	case EResource:
 		for it := t.GetContents().Iterator(); it.HasNext(); {
 			notifier, _ := it.Next().(ENotifier)

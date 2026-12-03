@@ -10,9 +10,11 @@
 package ecore
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestBasicEListGet(t *testing.T) {
@@ -351,4 +353,24 @@ func TestBasicEListSetUnique(t *testing.T) {
 		arr.Set(0, 7)
 		assert.Equal(t, []any{7, 5, 7}, arr.ToArray())
 	}
+}
+
+type didAddRecorder struct {
+	BasicEList
+	added []any
+}
+
+func (l *didAddRecorder) DidAdd(index int, element any) {
+	l.added = append(l.added, element)
+}
+
+// the list inserted into itself reports the elements it inserted, where its callbacks read its
+// shifted array (audit B10)
+func TestBasicEList_InsertAllSelfDidAdd(t *testing.T) {
+	l := &didAddRecorder{}
+	l.data = slices.Grow([]any{"a", "b"}, 2)
+	l.SetInterfaces(l)
+	require.True(t, l.InsertAll(1, l))
+	assert.Equal(t, []any{"a", "a", "b", "b"}, l.ToArray())
+	assert.Equal(t, []any{"a", "b"}, l.added)
 }

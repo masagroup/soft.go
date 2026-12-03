@@ -244,7 +244,7 @@ func TestReflectiveEObjectImpl_GetReference_Many(t *testing.T) {
 	mockReference.EXPECT().IsMany().Return(true).Once()
 	mockReference.EXPECT().GetEType().Return(nil).Once()
 	mockReference.EXPECT().GetEOpposite().Return(nil).Twice()
-	mockReference.EXPECT().IsContainment().Return(false).Once()
+	mockReference.EXPECT().IsContainment().Return(false)
 	mockClass.EXPECT().GetFeatureID(mockReference).Return(0).Once()
 	mockReference.EXPECT().IsResolveProxies().Return(false).Once()
 	mockReference.EXPECT().IsUnsettable().Return(false).Once()
@@ -313,6 +313,8 @@ func TestReflectiveEObjectImpl_UnsetAttribute(t *testing.T) {
 func TestReflectiveEObjectImpl_GetContainer(t *testing.T) {
 	mockOpposite := NewMockEReference(t)
 	mockReference := NewMockEReference(t)
+	// a container reference is not a containment
+	mockReference.EXPECT().IsContainment().Return(false)
 	mockClass := NewMockEClass(t)
 
 	o := NewReflectiveEObjectImpl()
@@ -332,6 +334,8 @@ func TestReflectiveEObjectImpl_SetContainer(t *testing.T) {
 	mockObjectClass := NewMockEClass(t)
 	mockOpposite := NewMockEReference(t)
 	mockReference := NewMockEReference(t)
+	// a container reference is not a containment
+	mockReference.EXPECT().IsContainment().Return(false)
 	mockClass := NewMockEClass(t)
 
 	o := NewReflectiveEObjectImpl()
@@ -395,6 +399,8 @@ func TestReflectiveEObjectImpl_UnSetContainer(t *testing.T) {
 	mockObjectClass := NewMockEClass(t)
 	mockOpposite := NewMockEReference(t)
 	mockReference := NewMockEReference(t)
+	// a container reference is not a containment
+	mockReference.EXPECT().IsContainment().Return(false)
 	mockClass := NewMockEClass(t)
 
 	o := NewReflectiveEObjectImpl()
@@ -457,7 +463,7 @@ func TestReflectiveEObjectImpl_GetReferenceProxy(t *testing.T) {
 	mockClass.EXPECT().GetFeatureCount().Return(1).Once()
 	mockClass.EXPECT().GetEStructuralFeature(0).Return(mockReference).Once()
 	mockReference.EXPECT().GetEOpposite().Return(nil).Twice()
-	mockReference.EXPECT().IsContainment().Return(false).Once()
+	mockReference.EXPECT().IsContainment().Return(false)
 	mockAdapter.EXPECT().NotifyChanged(mock.MatchedBy(func(notification ENotification) bool {
 		return notification.GetEventType() == SET && notification.GetOldValue() == nil && notification.GetNewValue() == mockObject
 	})).Once()
@@ -467,7 +473,7 @@ func TestReflectiveEObjectImpl_GetReferenceProxy(t *testing.T) {
 	// get with resolution - no contains
 	mockClass.EXPECT().GetEStructuralFeature(0).Return(mockReference).Once()
 	mockReference.EXPECT().GetEOpposite().Return(nil).Once()
-	mockReference.EXPECT().IsContainment().Return(false).Once()
+	mockReference.EXPECT().IsContainment().Return(false)
 	mockReference.EXPECT().IsResolveProxies().Return(true).Once()
 	mockObject.EXPECT().EIsProxy().Return(true).Once()
 	mockResolved.EXPECT().EProxyURI().Return(nil).Once()
@@ -504,18 +510,19 @@ func TestReflectiveEObjectImpl_GetReferenceProxyContainment(t *testing.T) {
 	mockClass.EXPECT().GetFeatureCount().Return(1).Once()
 	mockClass.EXPECT().GetEStructuralFeature(0).Return(mockReference).Once()
 	mockReference.EXPECT().GetEOpposite().Return(nil).Twice()
-	mockReference.EXPECT().IsContainment().Return(false).Once()
+	mockReference.EXPECT().IsContainment().Return(false)
 	mockAdapter.EXPECT().NotifyChanged(mock.MatchedBy(func(notification ENotification) bool {
 		return notification.GetEventType() == SET && notification.GetOldValue() == nil && notification.GetNewValue() == mockObject
 	})).Once()
 	o.ESetFromID(0, mockObject)
 	mock.AssertExpectationsForObjects(t, mockObject, mockClass, mockReference, mockAdapter)
+	mockReference.ExpectedCalls = nil // the feature becomes a containment
 
 	// get with resolution and containment
 	mockClass.EXPECT().GetEStructuralFeature(0).Return(mockReference).Once()
 	mockClass.EXPECT().GetFeatureID(mockReference).Return(0).Once()
-	mockReference.EXPECT().GetEOpposite().Return(nil).Twice()
-	mockReference.EXPECT().IsContainment().Return(true).Once()
+	mockReference.EXPECT().GetEOpposite().Return(nil).Once()
+	mockReference.EXPECT().IsContainment().Return(true)
 	mockReference.EXPECT().IsResolveProxies().Return(true).Once()
 	mockObject.EXPECT().EIsProxy().Return(true).Once()
 	mockResolved.EXPECT().EProxyURI().Return(nil).Once()
@@ -557,18 +564,18 @@ func TestReflectiveEObjectImpl_GetReferenceProxyContainmentBidirectional(t *test
 	mockClass.EXPECT().GetFeatureCount().Return(1).Once()
 	mockClass.EXPECT().GetEStructuralFeature(0).Return(mockReference).Once()
 	mockReference.EXPECT().GetEOpposite().Return(nil).Twice()
-	mockReference.EXPECT().IsContainment().Return(false).Once()
+	mockReference.EXPECT().IsContainment().Return(false)
 	mockAdapter.EXPECT().NotifyChanged(mock.MatchedBy(func(notification ENotification) bool {
 		return notification.GetEventType() == SET && notification.GetOldValue() == nil && notification.GetNewValue() == mockObject
 	})).Once()
 	o.ESetFromID(0, mockObject)
 	mock.AssertExpectationsForObjects(t, mockObject, mockClass, mockReference, mockAdapter)
+	mockReference.ExpectedCalls = nil // the feature becomes a containment
 
 	// get with resolution and containment
 	mockClass.EXPECT().GetEStructuralFeature(0).Return(mockReference).Once()
-	mockReference.EXPECT().GetEOpposite().Return(mockOpposite).Times(3)
-	mockReference.EXPECT().IsContainment().Return(true).Once()
-	mockOpposite.EXPECT().IsContainment().Return(false).Once()
+	mockReference.EXPECT().GetEOpposite().Return(mockOpposite).Twice()
+	mockReference.EXPECT().IsContainment().Return(true)
 	mockReference.EXPECT().IsResolveProxies().Return(true).Once()
 	mockObject.EXPECT().EIsProxy().Return(true).Once()
 	mockResolved.EXPECT().EProxyURI().Return(nil).Once()

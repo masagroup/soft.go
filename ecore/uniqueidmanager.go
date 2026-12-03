@@ -3,15 +3,34 @@ package ecore
 import (
 	"fmt"
 	"reflect"
+	"runtime"
 	"strconv"
 	"sync"
+	"weak"
 
 	"github.com/google/uuid"
 	"github.com/oklog/ulid/v2"
 )
 
+// detachedID is the id of an object detached from its resource, kept to give it back when the
+// object is attached again. It is keyed by the address of the object, which a dead object leaves
+// to a new one: ref tells whether the object is still the same, and a cleanup removes the entry
+// when the object dies (audit D02).
+type detachedID[ID comparable] struct {
+	ref      weak.Pointer[byte]
+	id       ID
+	attached bool // the object is attached again: the entry stays for its next detach
+}
+
+// detachedCleanup is the argument of the cleanup of a detached id: its key, and the object it was
+// for, as the entry of the key may be another one by then
+type detachedCleanup struct {
+	key uintptr
+	ref weak.Pointer[byte]
+}
+
 type UniqueIDManager[ID comparable] struct {
-	detachedToID map[uintptr]ID
+	detachedToID map[uintptr]*detachedID[ID]
 	objectToID   map[EObject]ID
 	idToObject   map[ID]EObject
 	newID        func() ID
@@ -23,7 +42,7 @@ type UniqueIDManager[ID comparable] struct {
 
 func NewUniqueIDManager[ID comparable](newID func() ID, isValidID func(ID) bool, getID func(any) (ID, error), setID func(ID)) *UniqueIDManager[ID] {
 	return &UniqueIDManager[ID]{
-		detachedToID: map[uintptr]ID{},
+		detachedToID: map[uintptr]*detachedID[ID]{},
 		objectToID:   map[EObject]ID{},
 		idToObject:   map[ID]EObject{},
 		newID:        newID,
@@ -35,7 +54,7 @@ func NewUniqueIDManager[ID comparable](newID func() ID, isValidID func(ID) bool,
 
 func (m *UniqueIDManager[ID]) Clear() {
 	m.mutex.Lock()
-	m.detachedToID = map[uintptr]ID{}
+	m.detachedToID = map[uintptr]*detachedID[ID]{}
 	m.objectToID = map[EObject]ID{}
 	m.idToObject = map[ID]EObject{}
 	m.mutex.Unlock()
@@ -59,17 +78,31 @@ func (m *UniqueIDManager[ID]) setObjectID(eObject EObject, newID ID) {
 	}
 }
 
-func (m *UniqueIDManager[ID]) getPointer(eObject EObject) uintptr {
-	return reflect.ValueOf(eObject).Pointer()
+// getPointer returns the address of eObject, and the pointer to it
+func (m *UniqueIDManager[ID]) getPointer(eObject EObject) (uintptr, *byte) {
+	pointer := reflect.ValueOf(eObject).UnsafePointer()
+	return uintptr(pointer), (*byte)(pointer)
+}
+
+// getDetached returns the detached id of eObject, nil if it has none: an entry of its address for
+// a dead object is removed
+func (m *UniqueIDManager[ID]) getDetached(eObject EObject) *detachedID[ID] {
+	key, pointer := m.getPointer(eObject)
+	detached := m.detachedToID[key]
+	if detached != nil && detached.ref.Value() != pointer {
+		delete(m.detachedToID, key)
+		detached = nil
+	}
+	return detached
 }
 
 func (m *UniqueIDManager[ID]) Register(eObject EObject) {
 	m.mutex.Lock()
 	if _, isID := m.objectToID[eObject]; !isID {
-		ptr := m.getPointer(eObject)
-		newID, isOldID := m.detachedToID[ptr]
-		if isOldID {
-			delete(m.detachedToID, ptr)
+		var newID ID
+		if detached := m.getDetached(eObject); detached != nil && !detached.attached {
+			newID = detached.id
+			detached.attached = true
 		} else {
 			newID = m.newID()
 		}
@@ -83,8 +116,24 @@ func (m *UniqueIDManager[ID]) UnRegister(eObject EObject) {
 	if id, isID := m.objectToID[eObject]; isID {
 		delete(m.idToObject, id)
 		delete(m.objectToID, eObject)
-		ptr := m.getPointer(eObject)
-		m.detachedToID[ptr] = id
+		if detached := m.getDetached(eObject); detached != nil {
+			detached.id, detached.attached = id, false
+		} else {
+			key, pointer := m.getPointer(eObject)
+			ref := weak.Make(pointer)
+			m.detachedToID[key] = &detachedID[ID]{ref: ref, id: id}
+			// one cleanup per object, whatever the number of its detaches
+			runtime.AddCleanup(pointer, m.removeDetached, detachedCleanup{key: key, ref: ref})
+		}
+	}
+	m.mutex.Unlock()
+}
+
+// removeDetached removes the detached id of a dead object
+func (m *UniqueIDManager[ID]) removeDetached(cleanup detachedCleanup) {
+	m.mutex.Lock()
+	if detached := m.detachedToID[cleanup.key]; detached != nil && detached.ref == cleanup.ref {
+		delete(m.detachedToID, cleanup.key)
 	}
 	m.mutex.Unlock()
 }
@@ -120,9 +169,9 @@ func (m *UniqueIDManager[ID]) GetEObject(id any) EObject {
 func (m *UniqueIDManager[ID]) GetDetachedID(eObject EObject) any {
 	m.mutex.RLock()
 	defer m.mutex.RUnlock()
-	ptr := m.getPointer(eObject)
-	if id, isDetached := m.detachedToID[ptr]; isDetached {
-		return id
+	key, pointer := m.getPointer(eObject)
+	if detached := m.detachedToID[key]; detached != nil && !detached.attached && detached.ref.Value() == pointer {
+		return detached.id
 	}
 	return nil
 }

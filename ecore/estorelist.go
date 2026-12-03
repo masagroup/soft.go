@@ -663,8 +663,13 @@ func (list *EStoreList) Empty() bool {
 func (list *EStoreList) IndexOf(element any) int {
 	state := list.state.Load()
 	if state.data != nil {
+		// the elements first, then the resolutions of the proxies, which are not stored: a scan does
+		// not resolve the list (audit B08)
+		if index := slices.Index(state.data, element); index != -1 || !list.proxies {
+			return index
+		}
 		for i, value := range state.data {
-			if value == element || (list.resolve(i, value) == element) {
+			if eObject, _ := value.(EObject); eObject != nil && list.resolveProxy(eObject) == element {
 				return i
 			}
 		}
@@ -684,6 +689,20 @@ func (list *EStoreList) IndexOf(element any) int {
 		}
 	}
 	return -1
+}
+
+// Remove removes element. A cached proxy matching element by its resolution is resolved first, so that
+// the inverse and the notification of the removal are those of the resolved object (audit B08).
+func (list *EStoreList) Remove(element any) bool {
+	index := list.IndexOf(element)
+	if index == -1 {
+		return false
+	}
+	if state := list.state.Load(); list.proxies && state.data != nil && index < len(state.data) && state.data[index] != element {
+		list.resolve(index, state.data[index])
+	}
+	list.asInternal().DoRemove(index)
+	return true
 }
 
 func (list *EStoreList) Contains(element any) bool {

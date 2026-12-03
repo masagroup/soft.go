@@ -1046,8 +1046,15 @@ func (d *Decoder) decodeClasses() error {
 }
 
 func (d *Decoder) decodeObjects() error {
+	// the columns are selected by name : the container columns, when there are, come before the
+	// object id column
+	table := d.schema.objectsTable
+	columns := []string{table.key.columnName, "classID"}
+	if d.isObjectID {
+		columns = append(columns, d.objectIDName)
+	}
 	return d.executeQueryTransient(
-		d.schema.objectsTable.selectQuery(nil, "", ""),
+		table.selectQuery(columns, "", ""),
 		&sqlitex.ExecOptions{
 			ResultFunc: func(stmt *sqlite.Stmt) error {
 				sqlObjectID := stmt.ColumnInt64(0)

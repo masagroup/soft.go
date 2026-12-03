@@ -78,11 +78,17 @@ func (h *FieldsHeader) has(bit uint64) bool { return h.word.Load()&bit != 0 }
 
 func (h *FieldsHeader) publish(bit uint64) { h.word.Or(bit) }
 
-// await returns once the field of bit, claimed by another caller, is published.
-func (h *FieldsHeader) await(bit uint64) {
+// await returns true once the field of bit, claimed by another caller, is published; false when
+// r no longer holds h, as when the load of the claimer failed (dropClaim), the field is not to be
+// waited for then.
+func (h *FieldsHeader) await(r *BlockRef, bit uint64) bool {
 	for h.word.Load()&bit == 0 {
+		if r.p.Load() != h {
+			return false
+		}
 		runtime.Gosched()
 	}
+	return true
 }
 
 // wide returns the WideFieldsHeader of h, the header of a block of a wide level.
@@ -109,6 +115,16 @@ func (r *BlockRef) block(l *Level) *FieldsHeader {
 		}
 	}
 	return b
+}
+
+// dropClaim replaces b, when r still holds it, by a copy without the field of bit, which its
+// claimer will never publish: the readers waiting for it in b, and the next ones, load it again.
+func (r *BlockRef) dropClaim(l *Level, b *FieldsHeader, bit uint64) {
+	next := l.without(b, bit)
+	if l.published(next) == 0 {
+		next = nil
+	}
+	r.p.CompareAndSwap(b, next)
 }
 
 // clear drops the block.
@@ -434,14 +450,30 @@ func (d *ListField) copy(dst, src *FieldsHeader) {
 // Load returns the list of the feature, made once per block: the cold path of the typed getter.
 // Every reader gets the same list.
 func (d *ListField) Load(o HybridRoot, r *BlockRef) EList {
-	b := r.block(d.level)
-	if d.level.claim(b, d.bit) {
-		*at[EList](b, d.offset) = o.ELoadList(d.id)
-		b.publish(d.bit)
-	} else {
-		b.await(d.bit)
+	for {
+		b := r.block(d.level)
+		if d.level.claim(b, d.bit) {
+			d.load(o, r, b)
+		} else if !b.await(r, d.bit) {
+			// the block was replaced before the field was published in it
+			continue
+		}
+		return *at[EList](b, d.offset)
 	}
-	return *at[EList](b, d.offset)
+}
+
+// load loads the list in the field claimed in b. If the load panics, as with a closed store, the
+// claim is dropped: the readers waiting for the field spun for ever (audit E11).
+func (d *ListField) load(o HybridRoot, r *BlockRef, b *FieldsHeader) {
+	published := false
+	defer func() {
+		if !published {
+			r.dropClaim(d.level, b, d.bit)
+		}
+	}()
+	*at[EList](b, d.offset) = o.ELoadList(d.id)
+	b.publish(d.bit)
+	published = true
 }
 
 // Get returns the list of the feature.

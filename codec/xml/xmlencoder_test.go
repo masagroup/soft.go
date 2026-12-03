@@ -129,6 +129,29 @@ func TestXMLEncoder_CrossResourceReferences(t *testing.T) {
 	assert.Equal(t, "x", favorite.EGet(m.name))
 }
 
+// a resource without uri writes the uri of an object of another resource as it is, not relative
+// to its own (audit F13)
+func TestXMLEncoder_CrossResourceReferencesWithoutResourceURI(t *testing.T) {
+	m := newLibraryModel()
+	rs := m.newResourceSet()
+	other := m.create(m.library, "other")
+	x := m.create(m.book, "x")
+	other.EGet(m.books).(ecore.EList).Add(x)
+	rs.CreateResource(ecore.NewURI("file:///other.xml")).GetContents().Add(other)
+
+	library := m.create(m.library, "l")
+	library.ESet(m.best, x)
+	library.EGet(m.favorites).(ecore.EList).Add(x)
+	eResource := ecore.NewEResourceImpl()
+	rs.GetResources().Add(eResource)
+	eResource.GetContents().Add(library)
+
+	var document string
+	require.NotPanics(t, func() { document = encodeResource(t, eResource, nil) })
+	assert.Contains(t, document, `<best href="file:///other.xml#//@books.0"/>`)
+	assert.Contains(t, document, `<favorites href="file:///other.xml#//@books.0"/>`)
+}
+
 // an object referenced in a list of cross references and contained by no resource is reported
 func TestXMLEncoder_DanglingReference(t *testing.T) {
 	m := newLibraryModel()

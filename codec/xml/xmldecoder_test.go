@@ -179,6 +179,30 @@ func TestXMLDecoder_Proxies(t *testing.T) {
 	assert.True(t, library.EGet(m.others).(ecore.EList).Empty())
 }
 
+// in a resource without uri, an href is the proxy uri as it is written, not resolved (audit F13)
+func TestXMLDecoder_ProxiesWithoutResourceURI(t *testing.T) {
+	m := newLibraryModel()
+	eResource := ecore.NewEResourceImpl()
+	m.newResourceSet().GetResources().Add(eResource)
+	library := decodeResource(t, eResource, `<lib:Library xmlns:lib="http://lib" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" name="l" favorites="other.xml#//@books.0">
+  <best href="file:///other.xml#//@books.1"/>
+  <any xsi:type="lib:Writer" href="other.xml#//@writers.0"/>
+</lib:Library>`, nil)
+	for feature, expected := range map[ecore.EStructuralFeature]string{
+		m.best: "file:///other.xml#//@books.1",
+		m.any:  "other.xml#//@writers.0",
+	} {
+		eProxy := library.EGetResolve(feature, false).(ecore.EObjectInternal)
+		require.True(t, eProxy.EIsProxy(), feature.GetName())
+		assert.Equal(t, expected, eProxy.EProxyURI().String())
+	}
+	favorites := library.EGetResolve(m.favorites, false).(ecore.EList)
+	require.Equal(t, 1, favorites.Size())
+	favorite := favorites.Get(0).(ecore.EObjectInternal)
+	require.True(t, favorite.EIsProxy())
+	assert.Equal(t, "other.xml#//@books.0", favorite.EProxyURI().String())
+}
+
 // a proxy to an object of the same document is replaced by the object in the list holding it
 func TestXMLDecoder_SameDocumentProxy(t *testing.T) {
 	m := newLibraryModel()

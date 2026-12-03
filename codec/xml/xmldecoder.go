@@ -988,8 +988,11 @@ func (l *Decoder) handleProxy(eProxy ecore.EObject, id string) {
 		l.invalidProxy = eProxy
 		return
 	}
+	// in a resource without uri, the uri is kept as it is, as EMF's XMLHandler resolves no uri when
+	// the resource has none (audit F13)
 	resourceURI := l.resource.GetURI()
 	if resourceURI == nil {
+		eProxy.(ecore.EObjectInternal).ESetProxyURI(uri)
 		return
 	}
 	// resolve reference uri

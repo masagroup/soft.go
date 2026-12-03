@@ -1097,7 +1097,10 @@ func (s *Encoder) getHRef(eObject ecore.EObject) string {
 				objectURI = s.getResourceHRef(eOtherResource, eObject)
 			}
 		}
-		objectURI = s.resource.GetURI().Relativize(objectURI)
+		// a resource without uri writes the uri as it is (audit F13)
+		if resourceURI := s.resource.GetURI(); resourceURI != nil {
+			objectURI = resourceURI.Relativize(objectURI)
+		}
 		return objectURI.String()
 	}
 	return ""

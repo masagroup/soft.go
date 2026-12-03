@@ -152,14 +152,18 @@ func (o *EStoreEObjectImpl) SetEStoreLocked(newStore EStore) {
 		// set container in store
 		o.setContainerInStore()
 
-		// set children collection store
+		// set children collection store: the lists, and the lists of the maps, which were not bound
+		// and kept writing to no store (audit E03)
 		for _, v := range old {
-			if storeList, isStoreList := v.value.(*EStoreList); isStoreList {
+			if storeList := storeListOf(v.value); storeList != nil {
 				if o.lockedLists != nil && slices.Contains(*o.lockedLists, storeList) {
 					// locked with the object by Lock
 					storeList.SetEStoreLocked(newStore)
 				} else {
 					storeList.SetEStore(newStore)
+				}
+				if storeMap, _ := v.value.(*EStoreMap); storeMap != nil {
+					storeMap.resetIndex()
 				}
 			}
 		}

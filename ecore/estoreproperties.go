@@ -92,7 +92,8 @@ func (p *eStoreProperties) unset(featureID int) {
 func lockStoreLists(values []any) []*EStoreList {
 	var lists []*EStoreList
 	for _, v := range values {
-		if storeList, isStoreList := v.(*EStoreList); isStoreList {
+		// the list of the entries of a map too (audit E03)
+		if storeList := storeListOf(v); storeList != nil {
 			storeList.Lock()
 			lists = append(lists, storeList)
 		}

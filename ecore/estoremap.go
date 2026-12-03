@@ -44,11 +44,10 @@ func newEStoreEMapList(m *EStoreMap, owner EObject, feature EStructuralFeature, 
 
 type EStoreMap struct {
 	BasicEObjectMap
-	store EStore
 }
 
 func NewEStoreMap(entryClass EClass, owner EObject, feature EStructuralFeature, store EStore) *EStoreMap {
-	m := &EStoreMap{store: store}
+	m := &EStoreMap{}
 	m.EList = newEStoreEMapList(m, owner, feature, store)
 	m.entryClass = entryClass
 	m.owner = owner
@@ -56,14 +55,36 @@ func NewEStoreMap(entryClass EClass, owner EObject, feature EStructuralFeature, 
 	return m
 }
 
+// GetEStore returns the store of the list of the entries: a copy of it in the map was not changed
+// when the object bound its list to a new store (audit E03)
 func (m *EStoreMap) GetEStore() EStore {
-	return m.store
+	return m.EList.(EStoreProvider).GetEStore()
 }
 
 func (m *EStoreMap) SetEStore(store EStore) {
-	m.store = store
-	sp := m.EList.(EStoreProvider)
-	sp.SetEStore(store)
+	m.EList.(EStoreProvider).SetEStore(store)
+	m.resetIndex()
+}
+
+// resetIndex drops the index of the entries, built again from the entries of the store
+func (m *EStoreMap) resetIndex() {
+	m.mapMutex.Lock()
+	m.mapData = nil
+	m.mapMutex.Unlock()
+}
+
+// storeListOf returns the store list of a value of a store object: the list itself, or the list of
+// the entries of a map, nil for another value
+func storeListOf(value any) *EStoreList {
+	switch v := value.(type) {
+	case *EStoreList:
+		return v
+	case *EStoreMap:
+		if l, _ := v.EList.(*eStoreEMapList); l != nil {
+			return &l.EStoreList
+		}
+	}
+	return nil
 }
 
 // Set object with a cache for its feature values

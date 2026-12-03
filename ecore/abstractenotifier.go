@@ -9,11 +9,18 @@
 
 package ecore
 
-import "slices"
+import "sync/atomic"
 
+// notifierAdapterList is the adapters of a notifier, a copy on write list as EMF's
+// BasicNotifierImpl.EAdapterList: ToArray gives the data of the list, which is copied when changed
+// in place after it was given. The notifications are sent to it.
 type notifierAdapterList struct {
 	BasicEList
 	notifier *AbstractENotifier
+	// safe is true when data was given by ToArray: a change in place copies it first. Atomic and
+	// set once: notifications sent to an object by several goroutines at the same time only read
+	// the list, as before the copy on write.
+	safe atomic.Bool
 }
 
 type notifierNotification struct {
@@ -51,6 +58,54 @@ func newNotifierAdapterList(notifier *AbstractENotifier) *notifierAdapterList {
 	l.interfaces = l
 	l.notifier = notifier
 	return l
+}
+
+// ToArray returns the adapters of the list, unchanged by the changes of the list, as EMF's
+// EAdapterList.data: a change in place copies the data first.
+func (l *notifierAdapterList) ToArray() []any {
+	if !l.safe.Load() {
+		l.safe.Store(true)
+	}
+	return l.data
+}
+
+// ensureSafety copies the data given by ToArray before it is changed in place. An add
+// appends after the given length and a clear replaces the data: neither changes the given data.
+func (l *notifierAdapterList) ensureSafety() {
+	if l.safe.Load() {
+		l.data = append(make([]any, 0, cap(l.data)), l.data...)
+		l.safe.Store(false)
+	}
+}
+
+func (l *notifierAdapterList) DoInsert(index int, e any) {
+	l.ensureSafety()
+	l.BasicEList.DoInsert(index, e)
+}
+
+func (l *notifierAdapterList) DoInsertAll(index int, collection Collection) bool {
+	l.ensureSafety()
+	return l.BasicEList.DoInsertAll(index, collection)
+}
+
+func (l *notifierAdapterList) DoMove(oldIndex, newIndex int) any {
+	l.ensureSafety()
+	return l.BasicEList.DoMove(oldIndex, newIndex)
+}
+
+func (l *notifierAdapterList) DoRemove(index int) any {
+	l.ensureSafety()
+	return l.BasicEList.DoRemove(index)
+}
+
+func (l *notifierAdapterList) DoRemoveRange(fromIndex int, toIndex int) []any {
+	l.ensureSafety()
+	return l.BasicEList.DoRemoveRange(fromIndex, toIndex)
+}
+
+func (l *notifierAdapterList) DoSet(index int, elem any) any {
+	l.ensureSafety()
+	return l.BasicEList.DoSet(index, elem)
 }
 
 func (l *notifierAdapterList) DidAdd(index int, elem any) {
@@ -129,15 +184,9 @@ func (notifier *AbstractENotifier) ENotify(notification ENotification) {
 	if adapters := n.EAdapters(); adapters != nil && n.EDeliver() {
 		// the adapters of the notifier when the notification is sent, as EMF: an adapter removing
 		// itself in NotifyChanged made the next one miss the notification, an adapter added received
-		// it (audit A03). ToArray is the data of the list, which a removal shifts: it is copied.
-		switch adapters.Size() {
-		case 0:
-		case 1:
-			adapters.Get(0).(EAdapter).NotifyChanged(notification)
-		default:
-			for _, adapter := range slices.Clone(adapters.ToArray()) {
-				adapter.(EAdapter).NotifyChanged(notification)
-			}
+		// it (audit A03). ToArray of the adapters list is unchanged by the changes of the list.
+		for _, adapter := range adapters.ToArray() {
+			adapter.(EAdapter).NotifyChanged(notification)
 		}
 	}
 }

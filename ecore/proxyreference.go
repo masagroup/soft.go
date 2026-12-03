@@ -47,8 +47,11 @@ func (r *proxyReference[T]) set(object T) (old T) {
 // replaces the proxy unless the object changed meanwhile: resolved then reports it, with the proxy.
 func (r *proxyReference[T]) resolve(resolveProxy func(EObject) EObject) (object T, proxy T, resolved bool) {
 	v := r.value.Load()
-	if v == nil || !v.object.EIsProxy() {
-		return r.get(), proxy, false
+	if v == nil {
+		return object, proxy, false
+	}
+	if !v.object.EIsProxy() {
+		return v.object, proxy, false
 	}
 	newObject, _ := resolveProxy(v.object).(T)
 	if any(newObject) == nil || any(newObject) == any(v.object) {

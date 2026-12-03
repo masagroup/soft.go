@@ -125,9 +125,13 @@ func IsBidirectional(feature EStructuralFeature) bool {
 	return false
 }
 
+// IsContainer returns whether feature is the opposite of a containment. A containment is not: the
+// opposite of a containment is its container, and EMF refuses two containments as opposites
+// (EcoreValidator.validateEReference_ConsistentOpposite). Asked at each dynamic access to a
+// feature, it then reads no opposite for a containment.
 func IsContainer(feature EStructuralFeature) bool {
 	ref, isRef := feature.(EReference)
-	if isRef {
+	if isRef && !ref.IsContainment() {
 		opposite := ref.GetEOpposite()
 		if opposite != nil {
 			return opposite.IsContainment()

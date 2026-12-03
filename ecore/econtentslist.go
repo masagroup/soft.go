@@ -40,8 +40,7 @@ func (it *eContentsListIterator) HasNext() bool {
 			for it.featureCursor < features.Size() {
 				feature := features.Get(it.featureCursor).(EStructuralFeature)
 				it.featureCursor++
-				if o.EIsSet(feature) {
-					value := o.EGetResolve(feature, resolve)
+				if value, read := eGetIfSet(o, feature, resolve, true); read {
 					if feature.IsMany() {
 						// list of values
 						values := value.(EList)
@@ -99,8 +98,7 @@ func (l *eContentsList) Size() int {
 	size := 0
 	for it := l.features.Iterator(); it.HasNext(); {
 		eFeature := it.Next().(EStructuralFeature)
-		if l.o.EIsSet(eFeature) {
-			value := l.o.EGetResolve(eFeature, false)
+		if value, read := eGetIfSet(l.o, eFeature, false, true); read {
 			if eFeature.IsMany() {
 				list := value.(EList)
 				size += list.Size()
@@ -116,8 +114,7 @@ func (l *eContentsList) Size() int {
 func (l *eContentsList) Empty() bool {
 	for it := l.features.Iterator(); it.HasNext(); {
 		eFeature := it.Next().(EStructuralFeature)
-		if l.o.EIsSet(eFeature) {
-			value := l.o.EGetResolve(eFeature, false)
+		if value, read := eGetIfSet(l.o, eFeature, false, true); read {
 			if eFeature.IsMany() {
 				list := value.(EList)
 				if !list.Empty() {
@@ -183,4 +180,30 @@ func (l *eContentsList) GetUnResolvedList() EList {
 		return newEContentsList(l.o, l.features, false)
 	}
 	return l
+}
+
+// each calls f with each object of the list, its proxies resolved when resolve, whatever the
+// resolution of the list: the contents of an object, without an unresolved view nor iterators. A
+// content adapter reads so the contents of each object it is set on or removed from.
+func (l *eContentsList) each(resolve bool, f func(EObject)) {
+	for _, feature := range l.features.ToArray() {
+		eFeature := feature.(EStructuralFeature)
+		value, read := eGetIfSet(l.o, eFeature, resolve, true)
+		if !read {
+			continue
+		}
+		if !eFeature.IsMany() {
+			if child, _ := value.(EObject); child != nil {
+				f(child)
+			}
+			continue
+		}
+		values := value.(EList)
+		if objects, _ := values.(EObjectList); objects != nil && !resolve {
+			values = objects.GetUnResolvedList()
+		}
+		for i := 0; i < values.Size(); i++ {
+			f(values.Get(i).(EObject))
+		}
+	}
 }

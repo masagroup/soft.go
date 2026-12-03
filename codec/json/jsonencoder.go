@@ -3,6 +3,8 @@ package json
 import (
 	"fmt"
 	"io"
+	"slices"
+	"strings"
 
 	"github.com/masagroup/soft.go/ecore"
 )
@@ -12,6 +14,7 @@ type Encoder struct {
 	w               *jsonWriter
 	featureKinds    map[ecore.EStructuralFeature]jsonFeatureKind
 	errorFn         func(diagnostic ecore.EDiagnostic)
+	objectRoot      ecore.EObject // the object of EncodeObject, nil for EncodeResource
 	idAttributeName string
 	keepDefaults    bool
 }
@@ -59,6 +62,8 @@ func (e *Encoder) EncodeObject(object ecore.EObject) (err error) {
 			err = diagnostic
 		}
 	}
+	e.objectRoot = object
+	defer func() { e.objectRoot = nil }()
 	e.encodeTopObject(object)
 	return
 }
@@ -189,26 +194,65 @@ func (e *Encoder) getData(value any, f ecore.EStructuralFeature) (string, bool) 
 
 func (e *Encoder) getReference(eObject ecore.EObject) string {
 	eInternal, _ := eObject.(ecore.EObjectInternal)
-	if eInternal != nil {
-		objectURI := eInternal.EProxyURI()
-		if objectURI == nil {
-			eOtherResource := eObject.EResource()
-			if eOtherResource == nil {
-				if e.resource != nil && e.resource.GetObjectIDManager() != nil && e.resource.GetObjectIDManager().GetID(eObject) != nil {
-					objectURI = e.getResourceReference(e.resource, eObject)
-				} else {
-					return ""
-				}
-			} else {
-				objectURI = e.getResourceReference(eOtherResource, eObject)
-			}
-		}
-		if resourceURI := e.resource.GetURI(); resourceURI != nil {
-			objectURI = resourceURI.Relativize(objectURI)
-		}
-		return objectURI.String()
+	if eInternal == nil {
+		return ""
 	}
-	return ""
+	// EncodeObject: a reference to the root or to one of its descendants is relative to the root
+	// (audit G09)
+	if e.objectRoot != nil && !eInternal.EIsProxy() && ecore.IsAncestor(e.objectRoot, eObject) {
+		return "#" + getRootFragment(e.objectRoot, eInternal)
+	}
+	objectURI := eInternal.EProxyURI()
+	if objectURI == nil {
+		eOtherResource := eObject.EResource()
+		if eOtherResource == nil {
+			if e.resource != nil && e.resource.GetObjectIDManager() != nil && e.resource.GetObjectIDManager().GetID(eObject) != nil {
+				objectURI = e.getResourceReference(e.resource, eObject)
+			} else {
+				return ""
+			}
+		} else {
+			objectURI = e.getResourceReference(eOtherResource, eObject)
+		}
+	}
+	relativeURI := objectURI
+	if resourceURI := e.resource.GetURI(); resourceURI != nil {
+		relativeURI = resourceURI.Relativize(objectURI)
+	}
+	reference := relativeURI.String()
+	if e.objectRoot != nil && strings.HasPrefix(reference, "#") {
+		// EncodeObject: an object of the document outside the root is not in the decoded object,
+		// whose "#" references are relative to its root: it is written with the name of its
+		// resource, relative as the other references, a proxy for the decoder, as the binary
+		// encoder does (audit G09)
+		path := objectURI.Path()
+		name := path[strings.LastIndex(path, "/")+1:]
+		reference = name + reference
+		if name == "" {
+			e.errorFn(ecore.NewEDiagnosticImpl(
+				"Unable to reference an object of class '"+eObject.EClass().GetName()+"' outside the encoded object: its resource has no uri",
+				e.location(), 0, 0))
+			return ""
+		}
+	}
+	return reference
+}
+
+// getRootFragment returns the fragment of eObject relative to root, a descendant of root or root
+// itself: the fragment of eObject in a resource whose single root is root ("/" for root,
+// "//@books.0/@author" below it).
+func getRootFragment(root ecore.EObject, eObject ecore.EObjectInternal) string {
+	segments := []string{}
+	for current := eObject; current != root; {
+		eContainer := current.EInternalContainer().(ecore.EObjectInternal)
+		segments = append(segments, eContainer.EURIFragmentSegment(current.EContainingFeature(), current))
+		current = eContainer
+	}
+	if len(segments) == 0 {
+		return "/"
+	}
+	slices.Reverse(segments)
+	return "//" + strings.Join(segments, "/")
 }
 
 func (e *Encoder) getResourceReference(resource ecore.EResource, object ecore.EObject) *ecore.URI {

@@ -38,8 +38,8 @@ func TestJSONDecoder_InvalidModel(t *testing.T) {
 		"reference to an object of another class": {
 			`{"eClass":"E EPackage","eClassifiers":[{"eClass":"E EClass","eSuperTypes":[{"eRef":"#/"}]}]}`,
 			"Invalid type: an object of class 'EPackage' is not a 'EClass'",
-			// the object decoded alone is in no resource: "#/" is not found
-			"Unresolved reference '/'",
+			// the object decoded alone: "#/" is its root, the package
+			"",
 		},
 		"proxy of another class": {
 			`{"eClass":"E EClass","eSuperTypes":[{"eClass":"E EPackage","eRef":"x.json#/"}]}`,

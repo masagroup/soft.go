@@ -482,6 +482,9 @@ func (l *Decoder) createTopObject(space string, local string) ecore.EObject {
 	} else {
 		prefix, _ := l.namespaces.getPrefix(space)
 		l.handleUnknownPackage(prefix, space)
+		// a placeholder, as for an unknown class: the children of the element are its content, not
+		// roots, as EMF's XMLHandler skips the content of an element in error (audit F16)
+		l.processObject(nil)
 		return nil
 	}
 }

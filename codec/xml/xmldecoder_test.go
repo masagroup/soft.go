@@ -134,6 +134,19 @@ func TestXMLDecoder_Errors(t *testing.T) {
 	}
 }
 
+// The children of a root element of an unknown package are not read as roots: the unknown root is
+// reported, and its content skipped as the content of an unknown element (audit F16).
+func TestXMLDecoder_UnknownRootChildren(t *testing.T) {
+	m := newLibraryModel()
+	eResource := decodeWithErrors(t, m, `<x:Root xmlns:x="http://unknown" xmlns:lib="http://lib">
+  <lib:Library name="l1"/>
+  <lib:Library name="l2"/>
+</x:Root>`, nil)
+	assert.Equal(t, 0, eResource.GetContents().Size())
+	require.False(t, eResource.GetErrors().Empty())
+	assert.Equal(t, "Package {'x'='http://unknown'} not found", diagnosticError(eResource.GetErrors()))
+}
+
 // The diagnostics give the line and the column of the document where the error is read, not its
 // byte offset (audit F12).
 func TestXMLDecoder_ErrorPosition(t *testing.T) {

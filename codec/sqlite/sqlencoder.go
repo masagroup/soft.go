@@ -1048,11 +1048,32 @@ func (e *Encoder) EncodeResource() {
 			e.addError(err)
 		}
 	}()
-	if err := e.encodeAll(); err != nil {
+	if err := e.encodeInTransaction(); err != nil {
 		e.addError(err)
 		return
 	}
 	failed = false
+}
+
+// encodeInTransaction encodes the resource on one connection of the pool, bound to the goroutine,
+// in one transaction (audit H12): each query was scheduled on a pool connection, and committed
+// alone. A failed encoding, a panic included, is rolled back: it writes nothing to the database of
+// a NewDBEncoder either.
+func (e *Encoder) encodeInTransaction() (err error) {
+	conn, err := e.connPool.Take(context.Background())
+	if err != nil {
+		return err
+	}
+	defer e.connPool.Put(conn)
+	unbind := e.bindConn(conn)
+	defer unbind()
+	endFn, err := sqlitex.ImmediateTransaction(conn)
+	if err != nil {
+		return err
+	}
+	// commits when err is nil, else rolls back; rolls back and panics again on a panic
+	defer endFn(&err)
+	return e.encodeAll()
 }
 
 // encodeAll encodes the version, the schema, the properties and the contents of the resource.

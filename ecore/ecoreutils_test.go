@@ -10,6 +10,7 @@
 package ecore
 
 import (
+	"math"
 	"testing"
 	"time"
 
@@ -989,4 +990,35 @@ func newDeleteResource(ePackage EPackage) EResource {
 	eResource := eResourceSet.CreateResource(NewURI("memory://delete.xmi"))
 	eResource.GetContents().Add(root)
 	return eResource
+}
+
+func TestEcoreUtilsEqualsNaN(t *testing.T) {
+	// two NaN of the same type are equal, as Java's Double.equals used by EMF (audit B12)
+	ePackage := GetFactory().CreateEPackage()
+	ePackage.SetName("measures")
+	ePackage.SetNsURI("http://measures")
+	ePackage.SetEFactoryInstance(GetFactory().CreateEFactory())
+	eClass := GetFactory().CreateEClass()
+	eClass.SetName("Measure")
+	ePackage.GetEClassifiers().Add(eClass)
+	newAttribute := func(name string, eType EClassifier, upperBound int) EAttribute {
+		a := GetFactory().CreateEAttribute()
+		a.SetName(name)
+		a.SetEType(eType)
+		a.SetUpperBound(upperBound)
+		eClass.GetEStructuralFeatures().Add(a)
+		return a
+	}
+	double := newAttribute("double", GetPackage().GetEDouble(), 1)
+	float := newAttribute("float", GetPackage().GetEFloat(), 1)
+	doubles := newAttribute("doubles", GetPackage().GetEDouble(), UNBOUNDED_MULTIPLICITY)
+	o := ePackage.GetEFactoryInstance().Create(eClass)
+	o.ESet(double, math.NaN())
+	o.ESet(float, float32(math.NaN()))
+	o.EGet(doubles).(EList).AddAll(NewImmutableEList([]any{1.0, math.NaN()}))
+	assert.True(t, Equals(o, Copy(o)))
+
+	other := Copy(o)
+	other.ESet(double, 1.0)
+	assert.False(t, Equals(o, other))
 }

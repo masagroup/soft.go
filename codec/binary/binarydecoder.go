@@ -14,6 +14,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"time"
 
 	"github.com/masagroup/soft.go/ecore"
@@ -46,6 +47,10 @@ type binaryDecoderFeatureData struct {
 // maxPreallocation is the number of elements a list is allocated for before they are read when the
 // length of the input is unknown: a longer list grows while its elements are read.
 const maxPreallocation = 1024
+
+// maxBytesPreallocation is the number of bytes a byte array is allocated for before they are read
+// when the length of the input is unknown: a longer array grows while it is read.
+const maxBytesPreallocation = 64 << 10
 
 // lenScanner is a reader that tells how many bytes it has left. The msgpack decoder reads directly
 // from a reader that is also an io.ByteScanner (bytes.Reader, bytes.Buffer, strings.Reader) and
@@ -266,8 +271,44 @@ func (d *Decoder) decodeString() (string, error) {
 	return d.decoder.DecodeString()
 }
 
+// decodeBytes decodes a byte array. Its length is read from the input and is not trusted, as in
+// decodeSize: msgpack's DecodeBytes allocates the announced length before reading, so 5 bytes
+// could make it allocate 4 GiB.
 func (d *Decoder) decodeBytes() ([]byte, error) {
-	return d.decoder.DecodeBytes()
+	n, err := d.decoder.DecodeBytesLen()
+	if err != nil {
+		return nil, err
+	}
+	if n == -1 {
+		return nil, nil
+	}
+	return d.readBytes(n)
+}
+
+// readBytes reads n bytes. n is refused when it is larger than the remaining input and the reader
+// tells its length; otherwise the bytes are read in steps of at most maxBytesPreallocation, the
+// array growing while it is read, so that what is allocated is bounded by what is read.
+func (d *Decoder) readBytes(n int) ([]byte, error) {
+	if d.input != nil {
+		if n > d.input.Len() {
+			return nil, fmt.Errorf("invalid length %d: only %d bytes left", n, d.input.Len())
+		}
+		b := make([]byte, n)
+		if err := d.decoder.ReadFull(b); err != nil {
+			return nil, err
+		}
+		return b, nil
+	}
+	b := make([]byte, 0, min(n, maxBytesPreallocation))
+	for len(b) < n {
+		start := len(b)
+		end := start + min(n-start, maxBytesPreallocation)
+		b = slices.Grow(b, end-start)[:end]
+		if err := d.decoder.ReadFull(b[start:end]); err != nil {
+			return nil, err
+		}
+	}
+	return b, nil
 }
 
 func (d *Decoder) decodeDate() (*time.Time, error) {
@@ -299,11 +340,23 @@ func (d *Decoder) decodeInterface() (any, error) {
 		c == msgpcode.Array16 || c == msgpcode.Array32 || c == msgpcode.Map16 || c == msgpcode.Map32 {
 		return nil, fmt.Errorf("invalid object id: unexpected msgpack code %#x", c)
 	}
+	// bytes are read with the checks of decodeBytes, which msgpack's DecodeInterface does not do
+	if c == msgpcode.Bin8 || c == msgpcode.Bin16 || c == msgpcode.Bin32 {
+		return d.decodeBytes()
+	}
 	return d.decoder.DecodeInterface()
 }
 
 func (d *Decoder) decodeSignature() error {
-	signature, err := d.decodeBytes()
+	// the signature has a fixed length: any other one is refused before it is read
+	n, err := d.decoder.DecodeBytesLen()
+	if err != nil {
+		return err
+	}
+	if n != len(binarySignature) {
+		return errors.New("invalid signature for a binary emf serialization")
+	}
+	signature, err := d.readBytes(n)
 	if err != nil {
 		return err
 	}

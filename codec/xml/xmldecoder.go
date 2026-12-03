@@ -438,7 +438,9 @@ func (l *Decoder) createTopObject(space string, local string) ecore.EObject {
 			eObject := l.createObjectWithFactory(eFactory, eClass, false)
 			l.processObject(eObject)
 			l.handleFeature(space, local)
-			if l.isSuppressDocumentRoot {
+			// the document root is suppressed when its feature holds the root object: a root
+			// element of simple type is a data value of the document root, which stays (audit F07)
+			if l.isSuppressDocumentRoot && len(l.types) > 1 && l.types[1] == load_object_type && l.objects[1] != nil {
 				// remove document root from object list
 				l.objects = l.objects[1:]
 				// remove type info from type list

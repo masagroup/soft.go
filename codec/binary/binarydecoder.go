@@ -40,6 +40,7 @@ type binaryDecoderFeatureData struct {
 	eFeature    ecore.EStructuralFeature
 	eFactory    ecore.EFactory
 	eDataType   ecore.EDataType
+	eClass      ecore.EClass // the class of the objects of a reference, nil for any object
 	featureID   int
 	featureKind binaryFeatureKind
 }
@@ -102,6 +103,11 @@ func NewDecoder(resource ecore.EResource, r io.Reader, options map[string]any) *
 func (d *Decoder) DecodeResource() {
 	var err error
 	defer func() {
+		// the last line of defence: the input is checked before it is set, a panic left is an error
+		// of the resource (audit G05)
+		if r := recover(); r != nil {
+			err = fmt.Errorf("invalid input: %v", r)
+		}
 		if err != nil {
 			// add error to resource errors
 			resourcePath := ""
@@ -145,7 +151,17 @@ func (d *Decoder) DecodeResource() {
 	d.resource.GetContents().AddAll(ecore.NewImmutableEList(objects))
 }
 
-func (d *Decoder) DecodeObject() (ecore.EObject, error) {
+func (d *Decoder) DecodeObject() (eObject ecore.EObject, err error) {
+	defer func() {
+		// the last line of defence: the input is checked before it is set (audit G05)
+		if r := recover(); r != nil {
+			eObject, err = nil, fmt.Errorf("invalid input: %v", r)
+		}
+	}()
+	return d.decodeObjectWithChecks()
+}
+
+func (d *Decoder) decodeObjectWithChecks() (ecore.EObject, error) {
 	if err := d.decodeSignature(); err != nil {
 		return nil, err
 	}
@@ -449,6 +465,9 @@ func (d *Decoder) decodeObject() (ecore.EObject, error) {
 			if err != nil {
 				return nil, err
 			}
+			if eClass := eClassData.eClass; eClass.IsAbstract() || eClass.IsInterface() {
+				return nil, fmt.Errorf("invalid object %d: its class '%s' is abstract", id, eClass.GetName())
+			}
 			eObject := eClassData.eFactory.Create(eClassData.eClass).(ecore.EObjectInternal)
 			decodedInt, err := d.decodeInt()
 			if err != nil {
@@ -527,14 +546,18 @@ func (d *Decoder) decodeObject() (ecore.EObject, error) {
 // containment feature, or any object set in a container feature. When an object is contained only
 // as a new one, decoded inside its container, its container is decoded before it and no cycle is
 // possible.
-func (d *Decoder) decodeReferencedObject(kind binaryFeatureKind) (ecore.EObject, error) {
+func (d *Decoder) decodeReferencedObject(featureData *binaryDecoderFeatureData) (ecore.EObject, error) {
 	decoded := len(d.objects)
 	eObject, err := d.decodeObject()
 	if err != nil {
 		return nil, err
 	}
 	if eObject != nil {
-		switch kind {
+		// an object of another class panicked in the setter or in the list (audit G05)
+		if eClass := featureData.eClass; eClass != nil && !isOfType(eObject.EClass(), eClass) {
+			return nil, fmt.Errorf("invalid value of feature '%s': an object of class '%s' is not a '%s'", featureData.eFeature.GetName(), eObject.EClass().GetName(), eClass.GetName())
+		}
+		switch featureData.featureKind {
 		case bfkObjectContainer, bfkObjectContainerProxy:
 			d.containmentToCheck = true
 		case bfkObjectContainment, bfkObjectContainmentProxy, bfkObjectContainmentList, bfkObjectContainmentListProxy:
@@ -546,16 +569,20 @@ func (d *Decoder) decodeReferencedObject(kind binaryFeatureKind) (ecore.EObject,
 	return eObject, nil
 }
 
-func (d *Decoder) decodeObjects(list ecore.EList, kind binaryFeatureKind) error {
+func (d *Decoder) decodeObjects(list ecore.EList, featureData *binaryDecoderFeatureData) error {
 	size, err := d.decodeSize()
 	if err != nil {
 		return err
 	}
 	objects := make([]any, 0, d.preallocation(size))
 	for i := 0; i < size; i++ {
-		object, err := d.decodeReferencedObject(kind)
+		object, err := d.decodeReferencedObject(featureData)
 		if err != nil {
 			return err
+		}
+		if object == nil {
+			// the encoder writes no nil in a list: a nil map entry panicked (audit G05)
+			return fmt.Errorf("invalid value of feature '%s': a list holds no nil", featureData.eFeature.GetName())
 		}
 		objects = append(objects, object)
 	}
@@ -590,11 +617,16 @@ func (d *Decoder) decodeObjects(list ecore.EList, kind binaryFeatureKind) error 
 			}
 			objects[i-duplicateCount] = o
 		}
+		// the encoder writes the whole list: the values the opposites put in it are all in it. A
+		// list given twice for an object, or with other values, is refused (audit G04)
+		if duplicateCount != existingSize {
+			return fmt.Errorf("invalid list: %d of its %d values are not in the input", existingSize-duplicateCount, existingSize)
+		}
 
 		// as EMF's BinaryResourceImpl.loadEObjects: the new values are inserted at 0, before the
 		// values the opposite put in the list, which then move to their encoded positions. They were
-		// appended, and the list lost its encoded order. A value of the list that the encoded list
-		// does not hold (hostile input) stays after the others.
+		// appended, and the list lost its encoded order. A value given twice (hostile input) is added
+		// once: the positions past the end of the list are left.
 		newCount := size - duplicateCount
 		list.InsertAll(0, ecore.NewImmutableEList(objects[:newCount]))
 		for i := range duplicateCount {
@@ -621,7 +653,7 @@ func (d *Decoder) decodeFeatureValue(eObject ecore.EObjectInternal, featureData 
 	case bfkObjectContainment:
 		fallthrough
 	case bfkObjectContainmentProxy:
-		decoded, err := d.decodeReferencedObject(featureData.featureKind)
+		decoded, err := d.decodeReferencedObject(featureData)
 		if err != nil {
 			return err
 		}
@@ -634,7 +666,7 @@ func (d *Decoder) decodeFeatureValue(eObject ecore.EObjectInternal, featureData 
 		fallthrough
 	case bfkObjectContainmentListProxy:
 		l := eObject.EGetFromID(featureData.featureID, false).(ecore.EList)
-		return d.decodeObjects(l, featureData.featureKind)
+		return d.decodeObjects(l, featureData)
 	case bfkData:
 		decoded, err := d.decodeString()
 		if err != nil {
@@ -804,7 +836,7 @@ func (d *Decoder) decodePackage() (*binaryDecoderPackageData, error) {
 			packageRegistry = resourceSet.GetPackageRegistry()
 		}
 		ePackage := packageRegistry.GetPackage(nsURI)
-		if ePackage == nil && resourceSet != nil {
+		if ePackage == nil && resourceSet != nil && uri != nil {
 			ePackage, _ = resourceSet.GetEObject(uri, true).(ecore.EPackage)
 		}
 		if ePackage == nil {
@@ -842,7 +874,11 @@ func (d *Decoder) decodeURI() (*ecore.URI, error) {
 			if uriStr == "" {
 				uri = d.baseURI
 			} else {
-				uri = d.resolveURI(ecore.NewURI(uriStr))
+				parsed, err := ecore.ParseURI(uriStr)
+				if err != nil {
+					return nil, fmt.Errorf("invalid uri '%s': %w", uriStr, err)
+				}
+				uri = d.resolveURI(parsed)
 			}
 			// add it to the uri array
 			d.uris = append(d.uris, uri)
@@ -904,16 +940,67 @@ func (d *Decoder) newFeatureData(eClassData *binaryDecoderClassData) (*binaryDec
 	if eFeature == nil {
 		return nil, fmt.Errorf("unable to find feature '%v' in '%v' EClass", eFeatureName, eClassData.eClass.GetName())
 	}
+	// a feature the encoder does not write panicked in the setter: a derived list, a container
+	// set without its containment (audit G05)
+	if !isSavedFeature(eFeature) {
+		return nil, fmt.Errorf("invalid feature '%v' of '%v' EClass: it is not saved", eFeatureName, eClassData.eClass.GetName())
+	}
 	eFeatureData := &binaryDecoderFeatureData{
 		eFeature:    eFeature,
 		featureID:   eClassData.eClass.GetFeatureID(eFeature),
 		featureKind: getBinaryCodecFeatureKind(eFeature),
+	}
+	if eReference, _ := eFeature.(ecore.EReference); eReference != nil {
+		if eClass := eReference.GetEReferenceType(); eClass != nil && eClass != ecore.GetPackage().GetEObject() {
+			eFeatureData.eClass = eClass
+		}
 	}
 	if eAttribute, _ := eFeature.(ecore.EAttribute); eAttribute != nil {
 		eFeatureData.eDataType = eAttribute.GetEAttributeType()
 		eFeatureData.eFactory = eFeatureData.eDataType.GetEPackage().GetEFactoryInstance()
 	}
 	return eFeatureData, nil
+}
+
+// isOfType returns whether an object of eClass can be set in a reference of eType. A package may
+// be loaded twice, by the registry and through another package: a class of the same name and
+// namespace is the same type.
+func isOfType(eClass ecore.EClass, eType ecore.EClass) bool {
+	if eType.IsSuperTypeOf(eClass) || isSameClass(eClass, eType) {
+		return true
+	}
+	for superType := range eClass.GetEAllSuperTypes().All() {
+		if isSameClass(superType.(ecore.EClass), eType) {
+			return true
+		}
+	}
+	return false
+}
+
+// isSameClass returns whether two classes have the same name in packages of the same namespace
+func isSameClass(eClass ecore.EClass, other ecore.EClass) bool {
+	if eClass.GetName() != other.GetName() {
+		return false
+	}
+	ePackage, otherPackage := eClass.GetEPackage(), other.GetEPackage()
+	return ePackage != nil && otherPackage != nil && ePackage.GetNsURI() == otherPackage.GetNsURI()
+}
+
+// isSavedFeature returns whether the encoder may write eFeature: it is not transient, or it is a
+// namespace map of the extended meta data, which the encoder writes by default
+func isSavedFeature(eFeature ecore.EStructuralFeature) bool {
+	if eReference, _ := eFeature.(ecore.EReference); eReference != nil {
+		if !eReference.IsTransient() && (!eReference.IsContainer() || eReference.IsResolveProxies()) {
+			return true
+		}
+	} else if !eFeature.IsTransient() {
+		return true
+	}
+	if eAnnotation := eFeature.GetEAnnotation(extendedMetaData); eAnnotation != nil {
+		name := eAnnotation.GetDetails().GetValue("name")
+		return name == "xmlns:prefix" || name == "xsi:schemaLocation"
+	}
+	return false
 }
 
 // createFromString creates the value of eDataType from str: a factory panics on an invalid literal,

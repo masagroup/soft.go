@@ -501,6 +501,13 @@ func (uri *URI) Relativize(ref *URI) *URI {
 		} else {
 			// another query of the document: its last segment, as EMF deresolve
 			path = cp[strings.LastIndexByte(cp, '/')+1:]
+			if path == "" && query == "" {
+				// a directory without query: a lone fragment would keep the query of uri
+				if cp == "" {
+					return ref
+				}
+				path = "."
+			}
 		}
 	} else {
 		if !strings.HasSuffix(bp, "/") {

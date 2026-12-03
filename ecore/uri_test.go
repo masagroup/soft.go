@@ -349,6 +349,9 @@ func TestURI_RelativizeEdgeCases(t *testing.T) {
 		// the directory of the base
 		{"file:///a/c.xml", "file:///a/", "."},
 		{"file:///a/c.xml", "file:///a/d.xml#f", "d.xml#f"},
+		// a directory without query, from a base with one: a lone fragment would keep the query
+		{"http://h/a/?x", "http://h/a/#f", ".#f"},
+		{"http://h?x", "http://h#f", "http://h#f"},
 	} {
 		base := NewURI(test.base)
 		relative := base.Relativize(NewURI(test.uri))

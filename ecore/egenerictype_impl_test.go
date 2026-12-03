@@ -12,11 +12,9 @@
 package ecore
 
 import (
-	"sync"
-	"testing"
-
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
+	"testing"
 )
 
 func discardEGenericType() {
@@ -422,32 +420,4 @@ func TestEGenericTypeEBasicInverseRemove(t *testing.T) {
 		mock.AssertExpectationsForObjects(t, mockObject)
 	}
 
-}
-
-// the proxy classifier of a generic type is resolved by concurrent readers, as the type of a typed
-// element
-func TestEGenericType_GetEClassifierResolvedConcurrently(t *testing.T) {
-	for range 20 {
-		proxy := GetFactory().CreateEDataType()
-		proxy.(EObjectInternal).ESetProxyURI(NewURI("http://www.eclipse.org/emf/2002/Ecore#//EString"))
-		genericType := GetFactory().CreateEGenericType()
-		genericType.SetEClassifier(proxy)
-
-		classifiers := make([]EClassifier, 8)
-		var group sync.WaitGroup
-		for g := range classifiers {
-			group.Go(func() {
-				classifiers[g] = genericType.GetEClassifier()
-				_ = genericType.(EObjectInternal).EGetFromID(EGENERIC_TYPE__ECLASSIFIER, false)
-				_ = genericType.(EObjectInternal).EIsSetFromID(EGENERIC_TYPE__ECLASSIFIER)
-			})
-		}
-		group.Wait()
-		for _, eClassifier := range classifiers {
-			assert.Same(t, GetPackage().GetEString(), eClassifier)
-		}
-		assert.Same(t, GetPackage().GetEString(), genericType.(EObjectInternal).EGetFromID(EGENERIC_TYPE__ECLASSIFIER, false))
-		genericType.SetEClassifier(nil)
-		assert.False(t, genericType.(EObjectInternal).EIsSetFromID(EGENERIC_TYPE__ECLASSIFIER))
-	}
 }

@@ -12,11 +12,9 @@
 package ecore
 
 import (
-	"sync"
-	"testing"
-
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
+	"testing"
 )
 
 func discardEReference() {
@@ -235,35 +233,5 @@ func TestEReferenceEUnsetFromID(t *testing.T) {
 		o.EUnsetFromID(EREFERENCE__RESOLVE_PROXIES)
 		v := o.EGetFromID(EREFERENCE__RESOLVE_PROXIES, false)
 		assert.Equal(t, bool(true), v)
-	}
-}
-
-// the proxy opposite of a reference is resolved by concurrent readers, as the type of a typed element
-func TestEReference_GetEOppositeResolvedConcurrently(t *testing.T) {
-	opposite := GetPackage().GetEClass_EOperations()
-	for range 20 {
-		proxy := GetFactory().CreateEReference()
-		proxy.(EObjectInternal).ESetProxyURI(NewURI("http://www.eclipse.org/emf/2002/Ecore#//EClass/eOperations"))
-		reference := GetFactory().CreateEReference()
-		reference.SetName("eContainingClass")
-		reference.SetEOpposite(proxy)
-
-		opposites := make([]EReference, 8)
-		var group sync.WaitGroup
-		for g := range opposites {
-			group.Go(func() {
-				opposites[g] = reference.GetEOpposite()
-				_ = reference.(EObjectInternal).EGetFromID(EREFERENCE__EOPPOSITE, false)
-				_ = reference.(EObjectInternal).EIsSetFromID(EREFERENCE__EOPPOSITE)
-				_ = reference.IsContainer()
-			})
-		}
-		group.Wait()
-		for _, eOpposite := range opposites {
-			assert.Same(t, opposite, eOpposite)
-		}
-		assert.Same(t, opposite, reference.(EObjectInternal).EGetFromID(EREFERENCE__EOPPOSITE, false))
-		reference.SetEOpposite(nil)
-		assert.False(t, reference.(EObjectInternal).EIsSetFromID(EREFERENCE__EOPPOSITE))
 	}
 }

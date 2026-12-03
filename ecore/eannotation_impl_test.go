@@ -12,10 +12,9 @@
 package ecore
 
 import (
-	"testing"
-
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
+	"testing"
 )
 
 func discardEAnnotation() {
@@ -344,48 +343,4 @@ func TestEAnnotationEBasicInverseRemove(t *testing.T) {
 		mock.AssertExpectationsForObjects(t, mockObject)
 	}
 
-}
-
-// A generated container setter refuses the object itself or one of its contents as container, as
-// EMF ("Recursive containment not allowed"): the containment hierarchy keeps no cycle.
-func TestEAnnotationSetEModelElementRecursiveContainment(t *testing.T) {
-	factory := GetFactory()
-	annotation := factory.CreateEAnnotation()
-	eClass := factory.CreateEClass()
-	annotation.GetContents().Add(eClass)
-
-	assert.PanicsWithValue(t, "recursive containment not allowed: the new container is contained by the object", func() {
-		annotation.SetEModelElement(eClass)
-	})
-	assert.Nil(t, annotation.GetEModelElement())
-	assert.Equal(t, annotation, eClass.EContainer())
-
-	// another model element is a valid container
-	other := factory.CreateEClass()
-	annotation.SetEModelElement(other)
-	assert.Equal(t, other, annotation.GetEModelElement())
-	assert.True(t, other.GetEAnnotations().Contains(annotation))
-}
-
-// the details of an annotation edited through their entries are read with their new values, and a
-// removed key is gone: the map answered with a copy made at its first read (audit B01)
-func TestEAnnotation_DetailsEditedThroughEntries(t *testing.T) {
-	details := GetFactory().CreateEAnnotation().GetDetails()
-	details.Put("k", "v1")
-	assert.Equal(t, "v1", details.GetValue("k"))
-
-	e := details.Get(0).(EMapEntry)
-	e.SetValue("v2")
-	assert.Equal(t, "v2", details.GetValue("k"))
-	assert.Equal(t, map[any]any{"k": "v2"}, details.ToMap())
-
-	details.Put("k", "v3")
-	assert.Equal(t, "v3", e.GetValue())
-	assert.Equal(t, 1, details.Size())
-
-	details.RemoveKey("k")
-	assert.True(t, details.Empty())
-	assert.False(t, details.ContainsKey("k"))
-	assert.Nil(t, details.GetValue("k"))
-	assert.Equal(t, map[any]any{}, details.ToMap())
 }

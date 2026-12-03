@@ -65,3 +65,48 @@ func TestENotify_AdaptersChangedDuringDispatch(t *testing.T) {
 	o.ESet(name, "y")
 	assert.Equal(t, []string{"a2", "a3", "added"}, calls)
 }
+
+// the adapters notified are not changed by the changes of the list in place during the dispatch,
+// a nested notification included: the list copies the adapters given to the notification first
+func TestENotify_AdaptersChangedInPlaceDuringDispatch(t *testing.T) {
+	eClass := GetFactory().CreateEClass()
+	name := GetFactory().CreateEAttribute()
+	name.SetName("name")
+	name.SetEType(GetPackage().GetEString())
+	eClass.GetEStructuralFeatures().Add(name)
+	o := NewDynamicEObjectImpl()
+	o.SetEClass(eClass)
+
+	calls := []string{}
+	newAdapter := func(name string) *dispatchTestAdapter {
+		return &dispatchTestAdapter{name: name, calls: &calls}
+	}
+	a1, a2, a3, a4, x, y := newAdapter("a1"), newAdapter("a2"), newAdapter("a3"), newAdapter("a4"), newAdapter("x"), newAdapter("y")
+	done := false
+	a1.onSet = func() {
+		if done {
+			return
+		}
+		done = true
+		adapters := o.EAdapters()
+		// in place first: an insert in a full list grows it in another array
+		adapters.Set(adapters.IndexOf(a4), y) // [a1 a2 a3 y]
+		adapters.Move(1, 2)                   // [a1 a3 a2 y]
+		adapters.Insert(1, x)                 // [a1 x a3 a2 y]
+		// a nested notification to the changed adapters, then a change in place after it
+		o.ESet(name, "nested")
+		adapters.RemoveRange(0, 2) // [a3 a2 y]
+	}
+	o.EAdapters().AddAll(NewImmutableEList([]any{a1, a2, a3, a4}))
+
+	o.ESet(name, "x")
+	// a1, then the nested notification to the changed adapters, then the rest of the adapters when
+	// the outer notification was sent
+	assert.Equal(t, []string{"a1", "a1", "x", "a3", "a2", "y", "a2", "a3", "a4"}, calls)
+	assert.Equal(t, []any{a3, a2, y}, o.EAdapters().ToArray())
+
+	calls = calls[:0]
+	o.EAdapters().Clear()
+	o.ESet(name, "y")
+	assert.Empty(t, calls)
+}

@@ -14,11 +14,16 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"sync/atomic"
 )
 
 // EModelElementExt is the extension of the model object 'EFactory'
 type EModelElementExt struct {
 	EModelElementImpl
+	// annotations is the list of annotations, in place of the field of EModelElementImpl: it is
+	// created at the first access, and a metamodel is read by concurrent goroutines. Most elements
+	// have no annotation: the list is not created with the element.
+	annotations atomic.Pointer[EList]
 }
 
 func newEModelElementExt() *EModelElementExt {
@@ -28,9 +33,45 @@ func newEModelElementExt() *EModelElementExt {
 	return eElement
 }
 
+// GetEAnnotations returns the annotations, created at the first access: concurrent first
+// readers all return the same list.
+func (eModelElement *EModelElementExt) GetEAnnotations() EList {
+	if annotations := eModelElement.annotations.Load(); annotations != nil {
+		return *annotations
+	}
+	annotations := eModelElement.asInitializers().initEAnnotations()
+	if !eModelElement.annotations.CompareAndSwap(nil, &annotations) {
+		// created by another reader meanwhile
+		return *eModelElement.annotations.Load()
+	}
+	return annotations
+}
+
+func (eModelElement *EModelElementExt) EIsSetFromID(featureID int) bool {
+	if featureID == EMODEL_ELEMENT__EANNOTATIONS {
+		annotations := eModelElement.annotations.Load()
+		return annotations != nil && (*annotations).Size() != 0
+	}
+	return eModelElement.EModelElementImpl.EIsSetFromID(featureID)
+}
+
+func (eModelElement *EModelElementExt) EBasicInverseAdd(otherEnd EObject, featureID int, notifications ENotificationChain) ENotificationChain {
+	if featureID == EMODEL_ELEMENT__EANNOTATIONS {
+		return eModelElement.GetEAnnotations().(ENotifyingList).AddWithNotification(otherEnd, notifications)
+	}
+	return eModelElement.EModelElementImpl.EBasicInverseAdd(otherEnd, featureID, notifications)
+}
+
+func (eModelElement *EModelElementExt) EBasicInverseRemove(otherEnd EObject, featureID int, notifications ENotificationChain) ENotificationChain {
+	if featureID == EMODEL_ELEMENT__EANNOTATIONS {
+		return eModelElement.GetEAnnotations().(ENotifyingList).RemoveWithNotification(otherEnd, notifications)
+	}
+	return eModelElement.EModelElementImpl.EBasicInverseRemove(otherEnd, featureID, notifications)
+}
+
 func (eModelElement *EModelElementExt) GetEAnnotation(source string) EAnnotation {
-	if eModelElement.eAnnotations != nil {
-		for itAnnotation := eModelElement.eAnnotations.Iterator(); itAnnotation.HasNext(); {
+	if annotations := eModelElement.annotations.Load(); annotations != nil {
+		for itAnnotation := (*annotations).Iterator(); itAnnotation.HasNext(); {
 			annotation := itAnnotation.Next().(EAnnotation)
 			if annotation.GetSource() == source {
 				return annotation

@@ -487,3 +487,23 @@ func TestEClassContainmentsInvalidation(t *testing.T) {
 	assert.Equal(t, []any{eContainment}, eClass.GetEAllContainments().ToArray())
 	assert.Equal(t, []any{eCrossRef}, eClass.GetEAllCrossReferences().ToArray())
 }
+
+// The operations of a class are read by concurrent readers, building the operations of the class
+// or not: they do not race, and all read the one list (audit C12).
+func TestEClassExtOperationsConcurrentReaders(t *testing.T) {
+	for range 100 {
+		c := newEClassExt()
+		lists := make(chan EList, 8)
+		var group sync.WaitGroup
+		group.Go(func() { assert.Equal(t, 0, c.GetEAllOperations().Size()) })
+		for range cap(lists) {
+			group.Go(func() { lists <- c.GetEOperations() })
+		}
+		group.Wait()
+		close(lists)
+		want := <-lists
+		for l := range lists {
+			assert.Same(t, want, l)
+		}
+	}
+}

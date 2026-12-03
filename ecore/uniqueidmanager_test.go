@@ -2,6 +2,7 @@ package ecore
 
 import (
 	"errors"
+	"math"
 	"runtime"
 	"testing"
 	"time"
@@ -79,6 +80,47 @@ func TestIncrementalIDManagerSetID(t *testing.T) {
 	mockOther := NewMockEObject(t)
 	m.Register(mockOther)
 	assert.Equal(t, int64(2), m.GetID(mockOther))
+}
+
+// An id out of the range of the incremental manager, negative or beyond MaxInt64, or a text that is
+// not the canonical decimal of an id, is an error: it removed the id of the object, or gave several
+// fragments to an object (audit D15). nil removes the id.
+func TestIncrementalIDManagerSetIDOutOfRange(t *testing.T) {
+	m := NewIncrementalIDManager()
+	mockObject := NewMockEObject(t)
+	require.NoError(t, m.SetID(mockObject, 100))
+	for _, id := range []any{uint64(math.MaxUint64), uint(math.MaxInt64) + 1, -1, int64(-5), int8(-1), "-1", "+100", "0100", " 100"} {
+		assert.Error(t, m.SetID(mockObject, id), "%v", id)
+		assert.Equal(t, int64(100), m.GetID(mockObject), "%v", id)
+	}
+	assert.Equal(t, mockObject, m.GetEObject("100"))
+	assert.Equal(t, mockObject, m.GetEObject(uint64(100)))
+	for _, id := range []any{"+100", "0100", -1, uint64(math.MaxUint64)} {
+		assert.Nil(t, m.GetEObject(id), "%v", id)
+	}
+	require.NoError(t, m.SetID(mockObject, "0"))
+	assert.Equal(t, int64(0), m.GetID(mockObject))
+	require.NoError(t, m.SetID(mockObject, nil))
+	assert.Nil(t, m.GetID(mockObject))
+}
+
+// An object attached again does not take its detached id back from the object that has it now: it
+// gets a new id (audit D15).
+func TestIncrementalIDManagerRegisterDetachedIDTaken(t *testing.T) {
+	m := NewIncrementalIDManager()
+	b := NewMockEObject(t)
+	d := NewMockEObject(t)
+	require.NoError(t, m.SetID(b, 100))
+	m.UnRegister(b)
+	require.NoError(t, m.SetID(d, 100))
+	m.Register(b)
+	assert.Equal(t, int64(100), m.GetID(d))
+	assert.Equal(t, d, m.GetEObject(100))
+	assert.Equal(t, int64(101), m.GetID(b))
+	assert.Equal(t, b, m.GetEObject(101))
+	assert.Nil(t, m.GetDetachedID(b))
+	m.UnRegister(b)
+	assert.Equal(t, int64(101), m.GetDetachedID(b))
 }
 
 func TestIncrementalIDManagerClear(t *testing.T) {

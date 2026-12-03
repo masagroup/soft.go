@@ -368,16 +368,23 @@ func DeleteRecursive(eObject EObject, recursive bool) {
  * Returns the root container
  * it may be this object itself and it will have a nil container
  */
+// As EMF's EcoreUtil.getRootContainer, it panics when the object is in a containment cycle,
+// instead of walking it for ever.
 func GetRootContainer(eObject EObject) EObject {
-	eCurrent := eObject
-	if eCurrent != nil {
-		parent := eCurrent.EContainer()
-		for parent != nil {
-			eCurrent = parent
-			parent = eCurrent.EContainer()
+	result := eObject
+	if eObject != nil {
+		count := 0
+		for parent := eObject.EContainer(); parent != nil; parent = parent.EContainer() {
+			if count++; count > maxContainmentWalk {
+				return GetRootContainer(parent)
+			}
+			result = parent
+			if parent == eObject {
+				panic("there is a cycle in the containment hierarchy of the object")
+			}
 		}
 	}
-	return eCurrent
+	return result
 }
 
 func GetAncestor(eObject EObject, eClass EClass) EObject {
@@ -388,12 +395,25 @@ func GetAncestor(eObject EObject, eClass EClass) EObject {
 	return eCurrent
 }
 
+// IsAncestor returns whether eObject is eAncestor or is contained, directly or not, by eAncestor.
+// As EMF's EcoreUtil.isAncestor, a containment cycle ends the walk when it comes back to eObject.
 func IsAncestor(eAncestor EObject, eObject EObject) bool {
-	eCurrent := eObject
-	for eCurrent != nil && eCurrent != eAncestor {
-		eCurrent = eCurrent.EContainer()
+	if eObject == nil {
+		return eAncestor == nil
 	}
-	return eCurrent == eAncestor
+	if eObject == eAncestor {
+		return true
+	}
+	count := 0
+	for eContainer := eObject.EContainer(); eContainer != nil && eContainer != eObject; eContainer = eContainer.EContainer() {
+		if count++; count > maxContainmentWalk {
+			return IsAncestor(eAncestor, eContainer)
+		}
+		if eContainer == eAncestor {
+			return true
+		}
+	}
+	return eAncestor == nil
 }
 
 func ResolveAllInResourceSet(resourceSet EResourceSet) {

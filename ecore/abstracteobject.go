@@ -223,15 +223,38 @@ func (o *AbstractEObject) EContainerFeatureID() int {
 
 // EResource returns the resource of the object: the resource it is directly in, else the resource
 // of its container.
+//
+// As EMF's BasicEObjectImpl.eInternalResource, the containers are walked in a loop that a
+// containment cycle cannot make endless: the walk stops when it comes back to the object, and
+// after maxContainmentWalk containers it starts again from the last one, in case the object leads
+// to a cycle it is not part of.
 func (o *AbstractEObject) EResource() EResource {
+	self := o.AsEObject()
 	resource := o.AsEObjectInternal().EInternalResource()
-	if resource == nil {
-		if container := o.AsEObjectInternal().EInternalContainer(); container != nil && container != o.AsEObject() {
-			resource = container.EResource()
-		}
+	if resource != nil {
+		return resource
 	}
-	return resource
+	count := 0
+	for container := o.AsEObjectInternal().EInternalContainer(); container != nil && container != self; {
+		if count++; count > maxContainmentWalk {
+			return container.EResource()
+		}
+		internal, isInternal := container.(EObjectInternal)
+		if !isInternal {
+			return container.EResource()
+		}
+		if resource = internal.EInternalResource(); resource != nil {
+			return resource
+		}
+		container = internal.EInternalContainer()
+	}
+	return nil
 }
+
+// maxContainmentWalk is the number of containers a walk up the containment tree goes through
+// before it starts again from the last one: a containment cycle which does not go through the
+// first object is then found from an object of the cycle (EMF uses the same number).
+const maxContainmentWalk = 100000
 
 // ESetResource makes newResource the resource the object is directly in (see
 // EObjectInternal.ESetResource) and returns the notifications to dispatch.
@@ -615,6 +638,10 @@ func (o *AbstractEObject) eDynamicPropertiesSet(properties EDynamicProperties, d
 		oldContainer := objInternal.EInternalContainer()
 		newContainer, _ := newValue.(EObjectInternal)
 		if newContainer != oldContainer || (newContainer != nil && objInternal.EInternalContainerFeatureID() != featureID) {
+			// as EMF's container setting delegate (EStructuralFeatureImpl.InverseUpdatingFeature)
+			if newContainer != nil && IsAncestor(o.AsEObject(), newContainer) {
+				panic("recursive containment not allowed: the new container is contained by the object")
+			}
 			var notifications ENotificationChain
 			if oldContainer != nil {
 				notifications = o.EBasicRemoveFromContainer(notifications)

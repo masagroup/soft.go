@@ -338,6 +338,8 @@ func TestReflectiveEObjectImpl_SetContainer(t *testing.T) {
 	o.SetEClass(mockClass)
 
 	// set reference as mockObject
+	// the recursive containment check walks up the containers of the new container
+	mockObject.EXPECT().EContainer().Return(nil).Once()
 	mockObject.EXPECT().EResource().Return(nil).Once()
 	mockObject.EXPECT().EInverseAdd(o, 0, nil, nil).Return(nil).Once()
 	mockObject.EXPECT().EClass().Return(mockObjectClass).Once()
@@ -399,6 +401,8 @@ func TestReflectiveEObjectImpl_UnSetContainer(t *testing.T) {
 	o.SetEClass(mockClass)
 
 	// set reference as mockObject
+	// the recursive containment check walks up the containers of the new container
+	mockObject.EXPECT().EContainer().Return(nil).Once()
 	mockObject.EXPECT().EResource().Return(nil).Once()
 	mockObject.EXPECT().EInverseAdd(o, 0, nil, nil).Return(nil).Once()
 	mockObject.EXPECT().EClass().Return(mockObjectClass).Once()

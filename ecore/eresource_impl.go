@@ -324,7 +324,11 @@ func (r *EResourceImpl) getIDForObject(eObject EObject) string {
 
 func (r *EResourceImpl) getObjectByID(id string) EObject {
 	if r.objectIDManager != nil {
-		return r.objectIDManager.GetEObject(id)
+		// a miss is looked up in the id attributes of the contents, as EMF's
+		// XMLResourceImpl.getEObjectByID (audit D08)
+		if eObject := r.objectIDManager.GetEObject(id); eObject != nil {
+			return eObject
+		}
 	}
 	r.idMutex.Lock()
 	defer r.idMutex.Unlock()

@@ -20,6 +20,7 @@ func TestEEnumExt_GetEEnumLiteralByName(t *testing.T) {
 	mockEnumLiteral := NewMockEEnumLiteral(t)
 	eEnum := newEEnumExt()
 
+	mockEnumLiteral.EXPECT().EDerivedFeatureID(GetPackage().GetEEnumLiteral(), EENUM_LITERAL__EENUM).Return(EENUM_LITERAL__EENUM).Once()
 	mockEnumLiteral.EXPECT().EInverseAdd(eEnum, EENUM_LITERAL__EENUM, nil).Return(nil).Once()
 	eEnum.GetELiterals().Add(mockEnumLiteral)
 	mock.AssertExpectationsForObjects(t, mockEnumLiteral)
@@ -37,6 +38,7 @@ func TestEEnumExt_GetEEnumLiteralByValue(t *testing.T) {
 	mockEnumLiteral := NewMockEEnumLiteral(t)
 	eEnum := newEEnumExt()
 
+	mockEnumLiteral.EXPECT().EDerivedFeatureID(GetPackage().GetEEnumLiteral(), EENUM_LITERAL__EENUM).Return(EENUM_LITERAL__EENUM).Once()
 	mockEnumLiteral.EXPECT().EInverseAdd(eEnum, EENUM_LITERAL__EENUM, nil).Return(nil).Once()
 	eEnum.GetELiterals().Add(mockEnumLiteral)
 	mock.AssertExpectationsForObjects(t, mockEnumLiteral)
@@ -54,6 +56,7 @@ func TestEEnumExt_GetEEnumLiteralByLiteral(t *testing.T) {
 	mockEnumLiteral := NewMockEEnumLiteral(t)
 	eEnum := newEEnumExt()
 
+	mockEnumLiteral.EXPECT().EDerivedFeatureID(GetPackage().GetEEnumLiteral(), EENUM_LITERAL__EENUM).Return(EENUM_LITERAL__EENUM).Once()
 	mockEnumLiteral.EXPECT().EInverseAdd(eEnum, EENUM_LITERAL__EENUM, nil).Return(nil).Once()
 	eEnum.GetELiterals().Add(mockEnumLiteral)
 	mock.AssertExpectationsForObjects(t, mockEnumLiteral)
@@ -172,6 +175,7 @@ func TestEEnumExt_GetDefaultValue(t *testing.T) {
 	eEnum := newEEnumExt()
 
 	mockEnumLiteral := NewMockEEnumLiteral(t)
+	mockEnumLiteral.EXPECT().EDerivedFeatureID(GetPackage().GetEEnumLiteral(), EENUM_LITERAL__EENUM).Return(EENUM_LITERAL__EENUM).Once()
 	mockEnumLiteral.EXPECT().EInverseAdd(eEnum, EENUM_LITERAL__EENUM, nil).Return(nil).Once()
 	eEnum.GetELiterals().Add(mockEnumLiteral)
 	mock.AssertExpectationsForObjects(t, mockEnumLiteral)

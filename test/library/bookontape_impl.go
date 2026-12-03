@@ -64,7 +64,7 @@ func (b *bookOnTapeImpl) GetAuthor() Writer {
 		if newAuthor != oldAuthor {
 			b.author = newAuthor
 			if b.ENotificationRequired() {
-				b.ENotify(ecore.NewNotificationByFeatureID(b, ecore.RESOLVE, BOOK_ON_TAPE__AUTHOR, oldAuthor, newAuthor, ecore.NO_INDEX))
+				b.ENotify(ecore.NewNotificationByFeatureID(b.AsEObject(), ecore.RESOLVE, BOOK_ON_TAPE__AUTHOR, oldAuthor, newAuthor, ecore.NO_INDEX))
 			}
 		}
 	}
@@ -92,7 +92,7 @@ func (b *bookOnTapeImpl) GetReader() Person {
 		if newReader != oldReader {
 			b.reader = newReader
 			if b.ENotificationRequired() {
-				b.ENotify(ecore.NewNotificationByFeatureID(b, ecore.RESOLVE, BOOK_ON_TAPE__READER, oldReader, newReader, ecore.NO_INDEX))
+				b.ENotify(ecore.NewNotificationByFeatureID(b.AsEObject(), ecore.RESOLVE, BOOK_ON_TAPE__READER, oldReader, newReader, ecore.NO_INDEX))
 			}
 		}
 	}

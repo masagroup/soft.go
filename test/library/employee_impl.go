@@ -62,7 +62,7 @@ func (e *employeeImpl) GetManager() Employee {
 		if newManager != oldManager {
 			e.manager = newManager
 			if e.ENotificationRequired() {
-				e.ENotify(ecore.NewNotificationByFeatureID(e, ecore.RESOLVE, EMPLOYEE__MANAGER, oldManager, newManager, ecore.NO_INDEX))
+				e.ENotify(ecore.NewNotificationByFeatureID(e.AsEObject(), ecore.RESOLVE, EMPLOYEE__MANAGER, oldManager, newManager, ecore.NO_INDEX))
 			}
 		}
 	}

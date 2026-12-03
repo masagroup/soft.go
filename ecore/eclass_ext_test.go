@@ -383,9 +383,11 @@ func TestEClassGetOverride(t *testing.T) {
 
 	mockOperation1 := NewMockEOperation(t)
 	mockOperation2 := NewMockEOperation(t)
+	mockOperation1.EXPECT().EDerivedFeatureID(GetPackage().GetEOperation(), EOPERATION__ECONTAINING_CLASS).Return(EOPERATION__ECONTAINING_CLASS)
 	mockOperation1.EXPECT().EInverseAdd(eClass, EOPERATION__ECONTAINING_CLASS, nil).Return(nil)
 	mockOperation1.EXPECT().GetOperationID().Return(-1)
 	mockOperation1.EXPECT().SetOperationID(1)
+	mockOperation2.EXPECT().EDerivedFeatureID(GetPackage().GetEOperation(), EOPERATION__ECONTAINING_CLASS).Return(EOPERATION__ECONTAINING_CLASS)
 	mockOperation2.EXPECT().EInverseAdd(eSuperClass, EOPERATION__ECONTAINING_CLASS, nil).Return(nil)
 	mockOperation2.EXPECT().GetOperationID().Return(-1)
 	mockOperation2.EXPECT().SetOperationID(0)

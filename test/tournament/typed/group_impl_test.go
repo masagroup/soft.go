@@ -63,6 +63,7 @@ func TestGroupESetFromID(t *testing.T) {
 		mockValue := tournament.NewMockTeam(t)
 		l := ecore.NewImmutableEList([]any{mockValue})
 		mockValue.EXPECT().EIsProxy().Return(false).Once()
+		mockValue.EXPECT().EDerivedFeatureID(tournament.GetPackage().GetTeam(), tournament.TEAM__GROUP).Return(tournament.TEAM__GROUP).Once()
 		mockValue.EXPECT().EInverseAdd(o, tournament.TEAM__GROUP, mock.Anything).Return(nil).Once()
 
 		// set list with new contents
@@ -120,6 +121,7 @@ func TestGroupEBasicInverseRemove(t *testing.T) {
 	{
 		// initialize list with a mock object
 		mockObject := tournament.NewMockTeam(t)
+		mockObject.EXPECT().EDerivedFeatureID(tournament.GetPackage().GetTeam(), tournament.TEAM__GROUP).Return(tournament.TEAM__GROUP).Once()
 		mockObject.EXPECT().EInverseAdd(o, tournament.TEAM__GROUP, mock.Anything).Return(nil).Once()
 
 		l := o.GetTeams()

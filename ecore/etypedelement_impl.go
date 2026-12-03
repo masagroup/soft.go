@@ -67,7 +67,7 @@ func (e *ETypedElementImpl) GetEType() EClassifier {
 		if newEType != oldEType {
 			e.eType = newEType
 			if e.ENotificationRequired() {
-				e.ENotify(NewNotificationByFeatureID(e, RESOLVE, ETYPED_ELEMENT__ETYPE, oldEType, newEType, NO_INDEX))
+				e.ENotify(NewNotificationByFeatureID(e.AsEObject(), RESOLVE, ETYPED_ELEMENT__ETYPE, oldEType, newEType, NO_INDEX))
 			}
 		}
 	}

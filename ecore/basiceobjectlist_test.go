@@ -78,6 +78,8 @@ func TestBasicEObjectListInverseNoOpposite(t *testing.T) {
 func TestBasicEObjectListInverseOpposite(t *testing.T) {
 	mockOwner := NewMockEObjectInternal(t)
 	mockOwner.EXPECT().EDeliver().Return(false)
+	// no class: the opposite ID is not mapped
+	mockOwner.EXPECT().EClass().Return(nil)
 
 	mockObject := NewMockEObjectInternal(t)
 	list := NewBasicEObjectList(mockOwner, 1, 2, false, true, true, false, false)

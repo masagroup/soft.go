@@ -77,6 +77,7 @@ func TestEAnnotationEModelElementSet(t *testing.T) {
 	// set with the mock value
 	mockValue := NewMockEModelElement(t)
 	mockResource := NewMockEResource(t)
+	mockValue.EXPECT().EDerivedFeatureID(GetPackage().GetEModelElement(), EMODEL_ELEMENT__EANNOTATIONS).Return(EMODEL_ELEMENT__EANNOTATIONS).Once()
 	mockValue.EXPECT().EInverseAdd(o, EMODEL_ELEMENT__EANNOTATIONS, nil).Return(nil).Once()
 	mockValue.EXPECT().EResource().Return(mockResource).Once()
 	mockResource.EXPECT().Attached(o).Once()
@@ -95,6 +96,7 @@ func TestEAnnotationEModelElementSet(t *testing.T) {
 	mockValue.EXPECT().EClass().Return(GetPackage().GetEModelElement()).Once()
 	mockValue.EXPECT().EInverseRemove(o, EMODEL_ELEMENT__EANNOTATIONS, nil).Return(nil).Once()
 	mockValue.EXPECT().EResource().Return(mockResource).Once()
+	mockValue2.EXPECT().EDerivedFeatureID(GetPackage().GetEModelElement(), EMODEL_ELEMENT__EANNOTATIONS).Return(EMODEL_ELEMENT__EANNOTATIONS).Once()
 	mockValue2.EXPECT().EInverseAdd(o, EMODEL_ELEMENT__EANNOTATIONS, nil).Return(nil).Once()
 	mockValue2.EXPECT().EResource().Return(mockResource2).Once()
 	mockResource.EXPECT().Detached(o).Once()
@@ -201,6 +203,7 @@ func TestEAnnotationESetFromID(t *testing.T) {
 		mockValue := NewMockEModelElement(t)
 		mockValue.EXPECT().EIsProxy().Return(false).Once()
 		mockValue.EXPECT().EResource().Return(nil).Once()
+		mockValue.EXPECT().EDerivedFeatureID(GetPackage().GetEModelElement(), EMODEL_ELEMENT__EANNOTATIONS).Return(EMODEL_ELEMENT__EANNOTATIONS).Once()
 		mockValue.EXPECT().EInverseAdd(o, EMODEL_ELEMENT__EANNOTATIONS, nil).Return(nil).Once()
 		o.ESetFromID(EANNOTATION__EMODEL_ELEMENT, mockValue)
 		assert.Equal(t, mockValue, o.EGetFromID(EANNOTATION__EMODEL_ELEMENT, false))

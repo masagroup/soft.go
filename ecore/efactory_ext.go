@@ -10,8 +10,10 @@
 package ecore
 
 import (
+	"encoding/hex"
 	"fmt"
 	"strconv"
+	"strings"
 )
 
 // EFactoryExt is the extension of the model object 'EFactory'
@@ -122,7 +124,13 @@ func (eFactory *EFactoryExt) CreateFromString(eDataType EDataType, literalValue 
 	case "string", "java.lang.String":
 		return literalValue
 	case "byte[]", "[]byte":
-		return []byte(literalValue)
+		// hexadecimal, as EMF hexStringToBytes: the last digit of an odd length is a byte
+		if n := len(literalValue); n%2 != 0 {
+			literalValue = literalValue[:n-1] + "0" + literalValue[n-1:]
+		}
+		value, err := hex.DecodeString(literalValue)
+		check(err)
+		return value
 	}
 
 	panic("CreateFromString not implemented")
@@ -133,8 +141,17 @@ func (eFactory *EFactoryExt) ConvertToString(eDataType EDataType, instanceValue 
 		panic(fmt.Sprintf("The datatype '%v' is not a valid classifier", eDataType.GetName()))
 	}
 
+	// nil is the empty string, as EMF null; a value of another type than the one of the data type
+	// is printed, as EMF toString: it does not become a zero value silently
+	if instanceValue == nil {
+		return ""
+	}
 	if eEnum, _ := eDataType.(EEnum); eEnum != nil {
-		result := eEnum.GetEEnumLiteralByValue(instanceValue.(int))
+		value, ok := instanceValue.(int)
+		if !ok {
+			return fmt.Sprint(instanceValue)
+		}
+		result := eEnum.GetEEnumLiteralByValue(value)
 		if result == nil {
 			panic(fmt.Sprintf("The value '%v' is not a valid enumerator of '%v'", instanceValue, eDataType.GetName()))
 		}
@@ -143,39 +160,49 @@ func (eFactory *EFactoryExt) ConvertToString(eDataType EDataType, instanceValue 
 
 	switch getInstanceTypeName(eDataType) {
 	case "float64", "java.lang.Double", "double":
-		v, _ := instanceValue.(float64)
-		return strconv.FormatFloat(v, 'f', -1, 64)
+		if v, ok := instanceValue.(float64); ok {
+			return strconv.FormatFloat(v, 'f', -1, 64)
+		}
 	case "float32", "java.lang.Float", "float":
-		v, _ := instanceValue.(float32)
-		return strconv.FormatFloat(float64(v), 'f', -1, 32)
+		if v, ok := instanceValue.(float32); ok {
+			return strconv.FormatFloat(float64(v), 'f', -1, 32)
+		}
 	case "int", "java.lang.Integer":
-		v, _ := instanceValue.(int)
-		return strconv.Itoa(v)
+		if v, ok := instanceValue.(int); ok {
+			return strconv.Itoa(v)
+		}
 	case "uint64", "com.google.common.primitives.UnsignedLong":
-		v, _ := instanceValue.(uint64)
-		return strconv.FormatUint(v, 10)
+		if v, ok := instanceValue.(uint64); ok {
+			return strconv.FormatUint(v, 10)
+		}
 	case "int64", "java.lang.Long", "java.math.BigInteger", "long":
-		v, _ := instanceValue.(int64)
-		return strconv.FormatInt(v, 10)
+		if v, ok := instanceValue.(int64); ok {
+			return strconv.FormatInt(v, 10)
+		}
 	case "int32":
-		v, _ := instanceValue.(int32)
-		return strconv.FormatInt(int64(v), 10)
+		if v, ok := instanceValue.(int32); ok {
+			return strconv.FormatInt(int64(v), 10)
+		}
 	case "int16", "java.lang.Short", "short":
-		v, _ := instanceValue.(int16)
-		return strconv.FormatInt(int64(v), 10)
+		if v, ok := instanceValue.(int16); ok {
+			return strconv.FormatInt(int64(v), 10)
+		}
 	case "int8":
-		v, _ := instanceValue.(int8)
-		return strconv.FormatInt(int64(v), 10)
+		if v, ok := instanceValue.(int8); ok {
+			return strconv.FormatInt(int64(v), 10)
+		}
 	case "bool", "java.lang.Boolean", "boolean":
-		v, _ := instanceValue.(bool)
-		return strconv.FormatBool(v)
+		if v, ok := instanceValue.(bool); ok {
+			return strconv.FormatBool(v)
+		}
 	case "string", "java.lang.String":
-		return instanceValue.(string)
 	case "byte[]", "[]byte":
-		// the reverse of CreateFromString
-		v, _ := instanceValue.([]byte)
-		return string(v)
+		// hexadecimal, as EMF bytesToHexString
+		if v, ok := instanceValue.([]byte); ok {
+			return strings.ToUpper(hex.EncodeToString(v))
+		}
+	default:
+		panic("ConvertToString not implemented")
 	}
-
-	panic("ConvertToString not implemented")
+	return fmt.Sprint(instanceValue)
 }

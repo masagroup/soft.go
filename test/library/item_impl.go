@@ -74,7 +74,11 @@ func (i *itemImpl) EGetFromID(featureID int, resolve bool) any {
 func (i *itemImpl) ESetFromID(featureID int, newValue any) {
 	switch featureID {
 	case ITEM__PUBLICATION_DATE:
-		i.asItem().SetPublicationDate(newValue.(*time.Time))
+		if newValue == nil {
+			i.asItem().SetPublicationDate(nil)
+		} else {
+			i.asItem().SetPublicationDate(newValue.(*time.Time))
+		}
 	default:
 		i.EObjectImpl.ESetFromID(featureID, newValue)
 	}

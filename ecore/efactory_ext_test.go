@@ -81,6 +81,8 @@ func TestEFactoryExt_CreateFromString_Primitives(t *testing.T) {
 		{"int8", "1", int8(1)},
 		{"bool", "true", true},
 		{"string", "string", "string"},
+		{"[]byte", "abC", []byte{0xab, 0x0c}},
+		{"byte[]", "", []byte{}},
 	} {
 		mockEDataType.EXPECT().GetEPackage().Return(nil).Once()
 		mockEDataType.EXPECT().GetEAnnotation("http://net.masagroup/soft/2019/GenGo").Return(nil).Once()
@@ -147,6 +149,11 @@ func TestEFactoryExt_ConvertToString_Primitives(t *testing.T) {
 		{"int8", "1", int8(1)},
 		{"bool", "true", true},
 		{"string", "string", "string"},
+		{"[]byte", "AB0C", []byte{0xab, 0x0c}},
+		// a value of another type is printed, not a zero value
+		{"int", "wrong", "wrong"},
+		{"bool", "1", 1},
+		{"[]byte", "wrong", "wrong"},
 	} {
 		mockEDataType.EXPECT().GetEPackage().Return(nil).Once()
 		mockEDataType.EXPECT().GetEAnnotation("http://net.masagroup/soft/2019/GenGo").Return(nil).Once()
@@ -154,4 +161,26 @@ func TestEFactoryExt_ConvertToString_Primitives(t *testing.T) {
 		assert.Equal(t, test.stringValue, f.ConvertToString(mockEDataType, test.inputValue))
 		mockEDataType.AssertExpectations(t)
 	}
+}
+
+// nil is the empty string, as EMF null, for every data type: an enum included.
+func TestEFactoryExt_ConvertToString_Nil(t *testing.T) {
+	f := newEFactoryExt()
+	mockEEnum := NewMockEEnum(t)
+	mockEEnum.EXPECT().GetEPackage().Return(nil).Once()
+	assert.Equal(t, "", f.ConvertToString(mockEEnum, nil))
+	mockEDataType := NewMockEDataType(t)
+	mockEDataType.EXPECT().GetEPackage().Return(nil).Once()
+	assert.Equal(t, "", f.ConvertToString(mockEDataType, nil))
+}
+
+// Bytes are hexadecimal: a literal that is not panics.
+func TestEFactoryExt_CreateFromString_InvalidBytes(t *testing.T) {
+	f := newEFactoryExt()
+	mockEDataType := NewMockEDataType(t)
+	mockEDataType.EXPECT().GetEPackage().Return(nil).Once()
+	mockEDataType.EXPECT().GetEAnnotation("http://net.masagroup/soft/2019/GenGo").Return(nil).Once()
+	mockEDataType.EXPECT().GetInstanceTypeName().Return("[]byte").Once()
+	mockEDataType.EXPECT().GetName().Return("bytes").Once()
+	assert.Panics(t, func() { f.CreateFromString(mockEDataType, "zz") })
 }

@@ -96,7 +96,7 @@ func (m *matchImpl) GetGroup() tournament.Group {
 		if newGroup != oldGroup {
 			m.group = newGroup
 			if m.ENotificationRequired() {
-				m.ENotify(ecore.NewNotificationByFeatureID(m, ecore.RESOLVE, tournament.MATCH__GROUP, oldGroup, newGroup, ecore.NO_INDEX))
+				m.ENotify(ecore.NewNotificationByFeatureID(m.AsEObject(), ecore.RESOLVE, tournament.MATCH__GROUP, oldGroup, newGroup, ecore.NO_INDEX))
 			}
 		}
 	}
@@ -125,7 +125,7 @@ func (m *matchImpl) GetGuestTeam() tournament.Team {
 		if newGuestTeam != oldGuestTeam {
 			m.guestTeam = newGuestTeam
 			if m.ENotificationRequired() {
-				m.ENotify(ecore.NewNotificationByFeatureID(m, ecore.RESOLVE, tournament.MATCH__GUEST_TEAM, oldGuestTeam, newGuestTeam, ecore.NO_INDEX))
+				m.ENotify(ecore.NewNotificationByFeatureID(m.AsEObject(), ecore.RESOLVE, tournament.MATCH__GUEST_TEAM, oldGuestTeam, newGuestTeam, ecore.NO_INDEX))
 			}
 		}
 	}
@@ -154,7 +154,7 @@ func (m *matchImpl) GetHomeTeam() tournament.Team {
 		if newHomeTeam != oldHomeTeam {
 			m.homeTeam = newHomeTeam
 			if m.ENotificationRequired() {
-				m.ENotify(ecore.NewNotificationByFeatureID(m, ecore.RESOLVE, tournament.MATCH__HOME_TEAM, oldHomeTeam, newHomeTeam, ecore.NO_INDEX))
+				m.ENotify(ecore.NewNotificationByFeatureID(m.AsEObject(), ecore.RESOLVE, tournament.MATCH__HOME_TEAM, oldHomeTeam, newHomeTeam, ecore.NO_INDEX))
 			}
 		}
 	}
@@ -250,7 +250,11 @@ func (m *matchImpl) EGetFromID(featureID int, resolve bool) any {
 func (m *matchImpl) ESetFromID(featureID int, newValue any) {
 	switch featureID {
 	case tournament.MATCH__DATE:
-		m.asMatch().SetDate(newValue.(*time.Time))
+		if newValue == nil {
+			m.asMatch().SetDate(nil)
+		} else {
+			m.asMatch().SetDate(newValue.(*time.Time))
+		}
 	case tournament.MATCH__GROUP:
 		newValueOrNil, _ := newValue.(tournament.Group)
 		m.asMatch().SetGroup(newValueOrNil)

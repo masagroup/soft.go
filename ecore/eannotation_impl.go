@@ -95,14 +95,14 @@ func (e *EAnnotationImpl) SetEModelElement(newEModelElement EModelElement) {
 			notifications = e.EBasicRemoveFromContainer(notifications)
 		}
 		if newEModelElementInternal, _ := newEModelElement.(EObjectInternal); newEModelElementInternal != nil {
-			notifications = newEModelElementInternal.EInverseAdd(e.AsEObject(), EMODEL_ELEMENT__EANNOTATIONS, notifications)
+			notifications = newEModelElementInternal.EInverseAdd(e.AsEObject(), OppositeFeatureID(newEModelElementInternal, func() EClass { return GetPackage().GetEModelElement() }, EMODEL_ELEMENT__EANNOTATIONS), notifications)
 		}
 		notifications = e.asBasics().basicSetEModelElement(newEModelElement, notifications)
 		if notifications != nil {
 			notifications.Dispatch()
 		}
 	} else if e.ENotificationRequired() {
-		e.ENotify(NewNotificationByFeatureID(e, SET, EANNOTATION__EMODEL_ELEMENT, newEModelElement, newEModelElement, NO_INDEX))
+		e.ENotify(NewNotificationByFeatureID(e.AsEObject(), SET, EANNOTATION__EMODEL_ELEMENT, newEModelElement, newEModelElement, NO_INDEX))
 	}
 }
 

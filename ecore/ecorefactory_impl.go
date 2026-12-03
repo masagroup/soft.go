@@ -12,9 +12,13 @@
 package ecore
 
 import (
+	"encoding/hex"
+	"fmt"
 	"reflect"
 	"strconv"
+	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 type ecoreFactoryInternal interface {
@@ -433,178 +437,346 @@ func (ecoreFactoryImpl *EcoreFactoryImpl) ConvertToString(eDataType EDataType, i
 	}
 }
 func (ecoreFactoryImpl *EcoreFactoryImpl) createEBigDecimalFromString(eDataType EDataType, literalValue string) any {
-	value, _ := strconv.ParseFloat(literalValue, 64)
+	value, err := strconv.ParseFloat(literalValue, 64)
+	if err != nil {
+		panic(fmt.Errorf("the value '%v' is not a valid literal of 'EBigDecimal': %w", literalValue, err))
+	}
 	return value
 }
 
 func (ecoreFactoryImpl *EcoreFactoryImpl) convertEBigDecimalToString(eDataType EDataType, instanceValue any) string {
-	v, _ := instanceValue.(float64)
-	return strconv.FormatFloat(v, 'f', -1, 64)
+	switch v := instanceValue.(type) {
+	case nil:
+		return ""
+	case float64:
+		return strconv.FormatFloat(v, 'f', -1, 64)
+	default:
+		return fmt.Sprint(v)
+	}
 }
 
 func (ecoreFactoryImpl *EcoreFactoryImpl) createEBigIntegerFromString(eDataType EDataType, literalValue string) any {
-	value, _ := strconv.ParseInt(literalValue, 10, 64)
+	value, err := strconv.ParseInt(literalValue, 10, 64)
+	if err != nil {
+		panic(fmt.Errorf("the value '%v' is not a valid literal of 'EBigInteger': %w", literalValue, err))
+	}
 	return value
 }
 
 func (ecoreFactoryImpl *EcoreFactoryImpl) convertEBigIntegerToString(eDataType EDataType, instanceValue any) string {
-	v, _ := instanceValue.(int64)
-	return strconv.FormatInt(v, 10)
+	switch v := instanceValue.(type) {
+	case nil:
+		return ""
+	case int64:
+		return strconv.FormatInt(v, 10)
+	default:
+		return fmt.Sprint(v)
+	}
 }
 
 func (ecoreFactoryImpl *EcoreFactoryImpl) createEBooleanFromString(eDataType EDataType, literalValue string) any {
-	value, _ := strconv.ParseBool(literalValue)
+	value, err := strconv.ParseBool(literalValue)
+	if err != nil {
+		panic(fmt.Errorf("the value '%v' is not a valid literal of 'EBoolean': %w", literalValue, err))
+	}
 	return value
 }
 
 func (ecoreFactoryImpl *EcoreFactoryImpl) convertEBooleanToString(eDataType EDataType, instanceValue any) string {
-	v, _ := instanceValue.(bool)
-	return strconv.FormatBool(v)
+	switch v := instanceValue.(type) {
+	case nil:
+		return ""
+	case bool:
+		return strconv.FormatBool(v)
+	default:
+		return fmt.Sprint(v)
+	}
 }
 
 func (ecoreFactoryImpl *EcoreFactoryImpl) createEBooleanObjectFromString(eDataType EDataType, literalValue string) any {
-	value, _ := strconv.ParseBool(literalValue)
+	value, err := strconv.ParseBool(literalValue)
+	if err != nil {
+		panic(fmt.Errorf("the value '%v' is not a valid literal of 'EBooleanObject': %w", literalValue, err))
+	}
 	return value
 }
 
 func (ecoreFactoryImpl *EcoreFactoryImpl) convertEBooleanObjectToString(eDataType EDataType, instanceValue any) string {
-	v, _ := instanceValue.(bool)
-	return strconv.FormatBool(v)
+	switch v := instanceValue.(type) {
+	case nil:
+		return ""
+	case bool:
+		return strconv.FormatBool(v)
+	default:
+		return fmt.Sprint(v)
+	}
 }
 
 func (ecoreFactoryImpl *EcoreFactoryImpl) createEByteFromString(eDataType EDataType, literalValue string) any {
-	if len(literalValue) == 0 {
-		return "golang\u0000"
-	} else {
-		return []byte(literalValue)[0]
+	value, err := strconv.ParseInt(literalValue, 10, 16)
+	if err == nil && (value < -128 || value > 255) {
+		err = fmt.Errorf("%v is out of the range of a byte", value)
 	}
+	if err != nil {
+		panic(fmt.Errorf("the value '%v' is not a valid literal of 'EByte': %w", literalValue, err))
+	}
+	return byte(value)
 }
 
 func (ecoreFactoryImpl *EcoreFactoryImpl) convertEByteToString(eDataType EDataType, instanceValue any) string {
-	b := instanceValue.(byte)
-	return string([]byte{b})
+	switch v := instanceValue.(type) {
+	case nil:
+		return ""
+	case byte:
+		return strconv.FormatInt(int64(int8(v)), 10)
+	default:
+		return fmt.Sprint(v)
+	}
 }
 
 func (ecoreFactoryImpl *EcoreFactoryImpl) createEByteArrayFromString(eDataType EDataType, literalValue string) any {
-	return []byte(literalValue)
+	hexValue := literalValue
+	if n := len(hexValue); n%2 != 0 {
+		hexValue = hexValue[:n-1] + "0" + hexValue[n-1:]
+	}
+	value, err := hex.DecodeString(hexValue)
+	if err != nil {
+		panic(fmt.Errorf("the value '%v' is not a valid literal of 'EByteArray': %w", literalValue, err))
+	}
+	return value
 }
 
 func (ecoreFactoryImpl *EcoreFactoryImpl) convertEByteArrayToString(eDataType EDataType, instanceValue any) string {
-	b := instanceValue.([]byte)
-	return string(b)
+	switch v := instanceValue.(type) {
+	case nil:
+		return ""
+	case []byte:
+		return strings.ToUpper(hex.EncodeToString(v))
+	default:
+		return fmt.Sprint(v)
+	}
 }
 
 func (ecoreFactoryImpl *EcoreFactoryImpl) createEByteObjectFromString(eDataType EDataType, literalValue string) any {
-	if len(literalValue) == 0 {
-		return "golang\u0000"
-	} else {
-		return []byte(literalValue)[0]
+	value, err := strconv.ParseInt(literalValue, 10, 16)
+	if err == nil && (value < -128 || value > 255) {
+		err = fmt.Errorf("%v is out of the range of a byte", value)
 	}
+	if err != nil {
+		panic(fmt.Errorf("the value '%v' is not a valid literal of 'EByteObject': %w", literalValue, err))
+	}
+	return byte(value)
 }
 
 func (ecoreFactoryImpl *EcoreFactoryImpl) convertEByteObjectToString(eDataType EDataType, instanceValue any) string {
-	b := instanceValue.(byte)
-	return string([]byte{b})
+	switch v := instanceValue.(type) {
+	case nil:
+		return ""
+	case byte:
+		return strconv.FormatInt(int64(int8(v)), 10)
+	default:
+		return fmt.Sprint(v)
+	}
 }
 
 func (ecoreFactoryImpl *EcoreFactoryImpl) createECharFromString(eDataType EDataType, literalValue string) any {
-	if len(literalValue) == 0 {
-		return "golang\u0000"
+	value, err := strconv.ParseInt(literalValue, 10, 32)
+	if err != nil {
+		if r, size := utf8.DecodeRuneInString(literalValue); size > 0 && r < 256 {
+			return byte(r)
+		}
+	} else if value < 0 || value > 255 {
+		err = fmt.Errorf("%v is out of the range of a byte", value)
 	} else {
-		return []byte(literalValue)[0]
+		return byte(value)
 	}
+	panic(fmt.Errorf("the value '%v' is not a valid literal of 'EChar': %w", literalValue, err))
 }
 
 func (ecoreFactoryImpl *EcoreFactoryImpl) convertECharToString(eDataType EDataType, instanceValue any) string {
-	b := instanceValue.(byte)
-	return string([]byte{b})
-}
-
-func (ecoreFactoryImpl *EcoreFactoryImpl) createECharacterObjectFromString(eDataType EDataType, literalValue string) any {
-	if len(literalValue) == 0 {
-		return "golang\u0000"
-	} else {
-		return []byte(literalValue)[0]
+	switch v := instanceValue.(type) {
+	case nil:
+		return ""
+	case byte:
+		return strconv.FormatInt(int64(v), 10)
+	default:
+		return fmt.Sprint(v)
 	}
 }
 
-func (ecoreFactoryImpl *EcoreFactoryImpl) convertECharacterObjectToString(eDataType EDataType, instanceValue any) string {
-	b := instanceValue.(byte)
-	return string([]byte{b})
+func (ecoreFactoryImpl *EcoreFactoryImpl) createECharacterObjectFromString(eDataType EDataType, literalValue string) any {
+	value, err := strconv.ParseInt(literalValue, 10, 32)
+	if err != nil {
+		if r, size := utf8.DecodeRuneInString(literalValue); size > 0 && r < 256 {
+			return byte(r)
+		}
+	} else if value < 0 || value > 255 {
+		err = fmt.Errorf("%v is out of the range of a byte", value)
+	} else {
+		return byte(value)
+	}
+	panic(fmt.Errorf("the value '%v' is not a valid literal of 'ECharacterObject': %w", literalValue, err))
 }
 
-const (
-	dateFormat string = "2006-01-02T15:04:05.999Z"
-)
+func (ecoreFactoryImpl *EcoreFactoryImpl) convertECharacterObjectToString(eDataType EDataType, instanceValue any) string {
+	switch v := instanceValue.(type) {
+	case nil:
+		return ""
+	case byte:
+		return strconv.FormatInt(int64(v), 10)
+	default:
+		return fmt.Sprint(v)
+	}
+}
 
 func (ecoreFactoryImpl *EcoreFactoryImpl) createEDateFromString(eDataType EDataType, literalValue string) any {
-	t, _ := time.Parse(dateFormat, literalValue)
-	return &t
+	if literalValue == "" {
+		return (*time.Time)(nil)
+	}
+	var err error
+	for _, layout := range []string{
+		time.RFC3339Nano,
+		"2006-01-02T15:04:05.000-0700",
+		"2006-01-02T15:04:05",
+		"2006-01-02T15:04",
+		"2006-01-02",
+	} {
+		var t time.Time
+		if t, err = time.Parse(layout, literalValue); err == nil {
+			return &t
+		}
+	}
+	panic(fmt.Errorf("the value '%v' is not a valid literal of 'EDate': %w", literalValue, err))
 }
 
 func (ecoreFactoryImpl *EcoreFactoryImpl) convertEDateToString(eDataType EDataType, instanceValue any) string {
-	t, _ := instanceValue.(*time.Time)
-	return t.Format(dateFormat)
+	switch v := instanceValue.(type) {
+	case nil:
+		return ""
+	case *time.Time:
+		if v == nil {
+			return ""
+		}
+		return v.UTC().Format("2006-01-02T15:04:05.000Z")
+	case time.Time:
+		return v.UTC().Format("2006-01-02T15:04:05.000Z")
+	default:
+		return fmt.Sprint(v)
+	}
 }
 
 func (ecoreFactoryImpl *EcoreFactoryImpl) createEDoubleFromString(eDataType EDataType, literalValue string) any {
-	value, _ := strconv.ParseFloat(literalValue, 64)
+	value, err := strconv.ParseFloat(literalValue, 64)
+	if err != nil {
+		panic(fmt.Errorf("the value '%v' is not a valid literal of 'EDouble': %w", literalValue, err))
+	}
 	return value
 }
 
 func (ecoreFactoryImpl *EcoreFactoryImpl) convertEDoubleToString(eDataType EDataType, instanceValue any) string {
-	v, _ := instanceValue.(float64)
-	return strconv.FormatFloat(v, 'f', -1, 64)
+	switch v := instanceValue.(type) {
+	case nil:
+		return ""
+	case float64:
+		return strconv.FormatFloat(v, 'f', -1, 64)
+	default:
+		return fmt.Sprint(v)
+	}
 }
 
 func (ecoreFactoryImpl *EcoreFactoryImpl) createEDoubleObjectFromString(eDataType EDataType, literalValue string) any {
-	value, _ := strconv.ParseFloat(literalValue, 64)
+	value, err := strconv.ParseFloat(literalValue, 64)
+	if err != nil {
+		panic(fmt.Errorf("the value '%v' is not a valid literal of 'EDoubleObject': %w", literalValue, err))
+	}
 	return value
 }
 
 func (ecoreFactoryImpl *EcoreFactoryImpl) convertEDoubleObjectToString(eDataType EDataType, instanceValue any) string {
-	v, _ := instanceValue.(float64)
-	return strconv.FormatFloat(v, 'f', -1, 64)
+	switch v := instanceValue.(type) {
+	case nil:
+		return ""
+	case float64:
+		return strconv.FormatFloat(v, 'f', -1, 64)
+	default:
+		return fmt.Sprint(v)
+	}
 }
 
 func (ecoreFactoryImpl *EcoreFactoryImpl) createEFloatFromString(eDataType EDataType, literalValue string) any {
-	value, _ := strconv.ParseFloat(literalValue, 32)
+	value, err := strconv.ParseFloat(literalValue, 32)
+	if err != nil {
+		panic(fmt.Errorf("the value '%v' is not a valid literal of 'EFloat': %w", literalValue, err))
+	}
 	return float32(value)
 }
 
 func (ecoreFactoryImpl *EcoreFactoryImpl) convertEFloatToString(eDataType EDataType, instanceValue any) string {
-	v, _ := instanceValue.(float32)
-	return strconv.FormatFloat(float64(v), 'f', -1, 32)
+	switch v := instanceValue.(type) {
+	case nil:
+		return ""
+	case float32:
+		return strconv.FormatFloat(float64(v), 'f', -1, 32)
+	default:
+		return fmt.Sprint(v)
+	}
 }
 
 func (ecoreFactoryImpl *EcoreFactoryImpl) createEFloatObjectFromString(eDataType EDataType, literalValue string) any {
-	value, _ := strconv.ParseFloat(literalValue, 32)
+	value, err := strconv.ParseFloat(literalValue, 32)
+	if err != nil {
+		panic(fmt.Errorf("the value '%v' is not a valid literal of 'EFloatObject': %w", literalValue, err))
+	}
 	return float32(value)
 }
 
 func (ecoreFactoryImpl *EcoreFactoryImpl) convertEFloatObjectToString(eDataType EDataType, instanceValue any) string {
-	v, _ := instanceValue.(float32)
-	return strconv.FormatFloat(float64(v), 'f', -1, 32)
+	switch v := instanceValue.(type) {
+	case nil:
+		return ""
+	case float32:
+		return strconv.FormatFloat(float64(v), 'f', -1, 32)
+	default:
+		return fmt.Sprint(v)
+	}
 }
 
 func (ecoreFactoryImpl *EcoreFactoryImpl) createEIntFromString(eDataType EDataType, literalValue string) any {
-	value, _ := strconv.Atoi(literalValue)
+	value, err := strconv.Atoi(literalValue)
+	if err != nil {
+		panic(fmt.Errorf("the value '%v' is not a valid literal of 'EInt': %w", literalValue, err))
+	}
 	return value
 }
 
 func (ecoreFactoryImpl *EcoreFactoryImpl) convertEIntToString(eDataType EDataType, instanceValue any) string {
-	v, _ := instanceValue.(int)
-	return strconv.Itoa(v)
+	switch v := instanceValue.(type) {
+	case nil:
+		return ""
+	case int:
+		return strconv.Itoa(v)
+	default:
+		return fmt.Sprint(v)
+	}
 }
 
 func (ecoreFactoryImpl *EcoreFactoryImpl) createEIntegerObjectFromString(eDataType EDataType, literalValue string) any {
-	value, _ := strconv.Atoi(literalValue)
+	value, err := strconv.Atoi(literalValue)
+	if err != nil {
+		panic(fmt.Errorf("the value '%v' is not a valid literal of 'EIntegerObject': %w", literalValue, err))
+	}
 	return value
 }
 
 func (ecoreFactoryImpl *EcoreFactoryImpl) convertEIntegerObjectToString(eDataType EDataType, instanceValue any) string {
-	v, _ := instanceValue.(int)
-	return strconv.Itoa(v)
+	switch v := instanceValue.(type) {
+	case nil:
+		return ""
+	case int:
+		return strconv.Itoa(v)
+	default:
+		return fmt.Sprint(v)
+	}
 }
 
 func (ecoreFactoryImpl *EcoreFactoryImpl) createEJavaClassFromString(eDataType EDataType, literalValue string) any {
@@ -625,43 +797,79 @@ func (ecoreFactoryImpl *EcoreFactoryImpl) convertEJavaObjectToString(eDataType E
 }
 
 func (ecoreFactoryImpl *EcoreFactoryImpl) createELongFromString(eDataType EDataType, literalValue string) any {
-	value, _ := strconv.ParseInt(literalValue, 10, 64)
+	value, err := strconv.ParseInt(literalValue, 10, 64)
+	if err != nil {
+		panic(fmt.Errorf("the value '%v' is not a valid literal of 'ELong': %w", literalValue, err))
+	}
 	return value
 }
 
 func (ecoreFactoryImpl *EcoreFactoryImpl) convertELongToString(eDataType EDataType, instanceValue any) string {
-	v, _ := instanceValue.(int64)
-	return strconv.FormatInt(v, 10)
+	switch v := instanceValue.(type) {
+	case nil:
+		return ""
+	case int64:
+		return strconv.FormatInt(v, 10)
+	default:
+		return fmt.Sprint(v)
+	}
 }
 
 func (ecoreFactoryImpl *EcoreFactoryImpl) createELongObjectFromString(eDataType EDataType, literalValue string) any {
-	value, _ := strconv.Atoi(literalValue)
+	value, err := strconv.Atoi(literalValue)
+	if err != nil {
+		panic(fmt.Errorf("the value '%v' is not a valid literal of 'ELongObject': %w", literalValue, err))
+	}
 	return value
 }
 
 func (ecoreFactoryImpl *EcoreFactoryImpl) convertELongObjectToString(eDataType EDataType, instanceValue any) string {
-	v, _ := instanceValue.(int)
-	return strconv.Itoa(v)
+	switch v := instanceValue.(type) {
+	case nil:
+		return ""
+	case int:
+		return strconv.Itoa(v)
+	default:
+		return fmt.Sprint(v)
+	}
 }
 
 func (ecoreFactoryImpl *EcoreFactoryImpl) createEShortFromString(eDataType EDataType, literalValue string) any {
-	value, _ := strconv.ParseInt(literalValue, 10, 16)
+	value, err := strconv.ParseInt(literalValue, 10, 16)
+	if err != nil {
+		panic(fmt.Errorf("the value '%v' is not a valid literal of 'EShort': %w", literalValue, err))
+	}
 	return int16(value)
 }
 
 func (ecoreFactoryImpl *EcoreFactoryImpl) convertEShortToString(eDataType EDataType, instanceValue any) string {
-	v, _ := instanceValue.(int16)
-	return strconv.FormatInt(int64(v), 10)
+	switch v := instanceValue.(type) {
+	case nil:
+		return ""
+	case int16:
+		return strconv.FormatInt(int64(v), 10)
+	default:
+		return fmt.Sprint(v)
+	}
 }
 
 func (ecoreFactoryImpl *EcoreFactoryImpl) createEShortObjectFromString(eDataType EDataType, literalValue string) any {
-	value, _ := strconv.ParseInt(literalValue, 10, 16)
+	value, err := strconv.ParseInt(literalValue, 10, 16)
+	if err != nil {
+		panic(fmt.Errorf("the value '%v' is not a valid literal of 'EShortObject': %w", literalValue, err))
+	}
 	return int16(value)
 }
 
 func (ecoreFactoryImpl *EcoreFactoryImpl) convertEShortObjectToString(eDataType EDataType, instanceValue any) string {
-	v, _ := instanceValue.(int16)
-	return strconv.FormatInt(int64(v), 10)
+	switch v := instanceValue.(type) {
+	case nil:
+		return ""
+	case int16:
+		return strconv.FormatInt(int64(v), 10)
+	default:
+		return fmt.Sprint(v)
+	}
 }
 
 func (ecoreFactoryImpl *EcoreFactoryImpl) createEStringFromString(eDataType EDataType, literalValue string) any {
@@ -669,6 +877,12 @@ func (ecoreFactoryImpl *EcoreFactoryImpl) createEStringFromString(eDataType EDat
 }
 
 func (ecoreFactoryImpl *EcoreFactoryImpl) convertEStringToString(eDataType EDataType, instanceValue any) string {
-	v, _ := instanceValue.(string)
-	return v
+	switch v := instanceValue.(type) {
+	case nil:
+		return ""
+	case string:
+		return v
+	default:
+		return fmt.Sprint(v)
+	}
 }

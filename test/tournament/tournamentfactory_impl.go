@@ -12,6 +12,7 @@
 package tournament
 
 import (
+	"fmt"
 	"github.com/masagroup/soft.go/ecore"
 	"strconv"
 )
@@ -69,9 +70,12 @@ func (tournamentFactoryImpl *tournamentFactoryImpl) createMatchKindFromString(eD
 }
 
 func (tournamentFactoryImpl *tournamentFactoryImpl) convertMatchKindToString(eDataType ecore.EDataType, instanceValue any) string {
-	matchKind, ok := instanceValue.(MatchKind)
-	if !ok {
+	switch v := instanceValue.(type) {
+	case nil:
 		return ""
+	case MatchKind:
+		return v.ToString()
+	default:
+		return fmt.Sprint(v)
 	}
-	return matchKind.ToString()
 }

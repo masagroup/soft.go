@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -594,7 +595,7 @@ func (d *sqlDecoder) decodeFeatureValue(featureData *sqlFeatureSchema, value any
 		case time.Time:
 			return &v, nil
 		case string:
-			t, err := time.Parse(time.RFC3339, v)
+			t, err := time.Parse(time.RFC3339Nano, v)
 			if err != nil {
 				return nil, err
 			}
@@ -608,6 +609,11 @@ func (d *sqlDecoder) decodeFeatureValue(featureData *sqlFeatureSchema, value any
 			return float64(0), nil
 		case float64:
 			return v, nil
+		case string:
+			if v == sqlNaN {
+				return math.NaN(), nil
+			}
+			return nil, fmt.Errorf("%v is not a float64 value", value)
 		default:
 			return nil, fmt.Errorf("%v is not a float64 value", value)
 		}
@@ -617,6 +623,11 @@ func (d *sqlDecoder) decodeFeatureValue(featureData *sqlFeatureSchema, value any
 			return float32(0), nil
 		case float64:
 			return float32(v), nil
+		case string:
+			if v == sqlNaN {
+				return float32(math.NaN()), nil
+			}
+			return nil, fmt.Errorf("%v is not a float32 value", value)
 		default:
 			return nil, fmt.Errorf("%v is not a float64 value", value)
 		}

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"maps"
+	"math"
 	"os"
 	"path/filepath"
 	"slices"
@@ -567,16 +568,52 @@ func (e *sqlEncoder) encodeFeatureValue(containerID int64, featureData *sqlEncod
 				return nil, fmt.Errorf("unable to find enum literal in enmu '%s' with value '%v'", eEnum.GetName(), literal)
 			}
 			return e.encodeEnumLiteral(eEnumLiteral)
-		case sfkBool, sfkByte, sfkInt, sfkInt16, sfkInt32, sfkInt64, sfkString, sfkByteArray, sfkFloat32, sfkFloat64:
+		case sfkBool, sfkByte, sfkInt, sfkInt16, sfkInt32, sfkInt64, sfkString, sfkByteArray:
 			return value, nil
+		case sfkFloat32, sfkFloat64:
+			return encodeFloat(value), nil
 		case sfkDate:
-			t := value.(*time.Time)
-			return t.Format(time.RFC3339), nil
+			return encodeDate(value)
 		case sfkData, sfkDataList:
 			return featureData.factory.ConvertToString(featureData.dataType, value), nil
 		}
 	}
 	return nil, nil
+}
+
+// sqlNaN is the value of a NaN float in a REAL column: SQLite stores a NaN double as NULL, the
+// value of an unset feature, and a text which is not a number stays text in a REAL column
+const sqlNaN = "NaN"
+
+// encodeFloat returns the value of a float feature in its column
+func encodeFloat(value any) any {
+	switch v := value.(type) {
+	case float64:
+		if math.IsNaN(v) {
+			return sqlNaN
+		}
+	case float32:
+		if math.IsNaN(float64(v)) {
+			return sqlNaN
+		}
+	}
+	return value
+}
+
+// encodeDate returns the value of a date feature in its column: RFC 3339 with the fraction of
+// the second, NULL for a nil date
+func encodeDate(value any) (any, error) {
+	switch v := value.(type) {
+	case *time.Time:
+		if v == nil {
+			return nil, nil
+		}
+		return v.Format(time.RFC3339Nano), nil
+	case time.Time:
+		return v.Format(time.RFC3339Nano), nil
+	default:
+		return nil, fmt.Errorf("%v is not a date value", value)
+	}
 }
 
 func (e *sqlEncoder) encodeEnumLiteral(eEnumLiteral ecore.EEnumLiteral) (any, error) {

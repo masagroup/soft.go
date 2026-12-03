@@ -1826,7 +1826,8 @@ func (s *Store) encodeLookupValue(featureSchema *sqlFeatureSchema, value any) (e
 		s.sqlIDManager.SetEnumLiteralID(eEnumLiteral, id)
 		return id, true, nil
 	case sfkDate:
-		return value.(*time.Time).Format(time.RFC3339), true, nil
+		encoded, err := encodeDate(value)
+		return encoded, err == nil, err
 	case sfkData, sfkDataList:
 		eDataType := featureSchema.feature.(ecore.EAttribute).GetEAttributeType()
 		return eDataType.GetEPackage().GetEFactoryInstance().ConvertToString(eDataType, value), true, nil

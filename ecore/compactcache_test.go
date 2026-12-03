@@ -147,21 +147,21 @@ func TestCompactCache_ClearKeepsNoCache(t *testing.T) {
 	assert.Equal(t, uint64(2), o.epoch.Load())
 }
 
-// TestCompactCache_StaleCacheNotRead publishes a cache of the epoch before a clear, as a reader
-// that missed an empty cache and read the store before the clear does after it: its values are
-// not read, and a value cached at the new epoch replaces it.
+// TestCompactCache_StaleCacheNotRead publishes a cache at the epoch before a clear, as a reader
+// that missed an empty cache and read the store before the clear does after it: the cache is
+// published empty, its value is not added to it, and a value cached at the new epoch replaces it.
 func TestCompactCache_StaleCacheNotRead(t *testing.T) {
 	o := newTestCompactEStoreEObject(nil)
 	epoch := o.epoch.Load()
 	o.ClearCache()
-	// published in place of no cache, at the epoch before the clear: unverified
-	_, published := o.replace(nil, nil, epoch, 1, "stale", compactSet)
-	require.True(t, published)
+	// published in place of no cache, at the epoch before the clear: empty
+	_, cached := o.replace(nil, nil, epoch, 1, "stale", compactSet)
+	require.False(t, cached)
 	require.NotNil(t, o.cache.Load())
 	assert.Nil(t, o.getCached(1))
 	assert.False(t, o.isCached(1))
 	assert.Empty(t, o.cachedValues())
-	_, cached := o.cacheIfAbsentAt(epoch, 1, "stale")
+	_, cached = o.cacheIfAbsentAt(epoch, 1, "stale")
 	assert.False(t, cached)
 	value, cached := o.cacheIfAbsentAt(o.epoch.Load(), 1, "fresh")
 	assert.True(t, cached)

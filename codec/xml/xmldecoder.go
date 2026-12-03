@@ -96,6 +96,8 @@ type Decoder struct {
 	// objectRoot is the root DecodeObject decodes: the fragment paths of the document are resolved
 	// in its tree
 	objectRoot ecore.EObject
+	// invalidProxy is the object whose href is not a uri, not kept by the element that created it
+	invalidProxy ecore.EObject
 	// ids are the ids of the objects of the document set by SetObjectID (xmi:id): its references by id
 	// resolve with them, without an object id manager
 	ids               map[string]ecore.EObject
@@ -521,6 +523,7 @@ func (l *Decoder) createObjectFromFeatureType(eObject ecore.EObject, eFeature ec
 			}
 		}
 	}
+	eResult = l.keptObject(eResult)
 	if eResult != nil {
 		l.setFeatureValue(eObject, eFeature, eResult, -1)
 	}
@@ -548,6 +551,7 @@ func (l *Decoder) createObjectFromTypeName(eObject ecore.EObject, qname string, 
 	eType := l.getType(eFactory.GetEPackage(), local)
 	eResult := l.createObjectWithFactory(eFactory, eType, true)
 	l.validateObject(eResult, space, local)
+	eResult = l.keptObject(eResult)
 	if eResult != nil {
 		l.setFeatureValue(eObject, eFeature, eResult, -1)
 	}
@@ -879,6 +883,8 @@ func (l *Decoder) setValueFromId(eObject ecore.EObject, eReference ecore.ERefere
 	mustAddOrNotOppositeIsMany := false
 	isFirstID := true
 	position := 0
+	// an invalid href has no position, and the value is not an empty list
+	hasInvalid := false
 	references := []xmlReference{}
 	// an empty value has no id : an empty list
 	tokens := strings.Fields(ids)
@@ -889,6 +895,13 @@ func (l *Decoder) setValueFromId(eObject ecore.EObject, eReference ecore.ERefere
 			if index == 0 {
 				id = id[1:]
 			} else {
+				if _, err := ecore.ParseURI(id); err != nil {
+					// no proxy for an href that is not a uri (audit F18)
+					l.invalidHref(id, err)
+					hasInvalid = true
+					qName = ""
+					continue
+				}
 				oldAttributes := l.setAttributes(nil)
 				var eProxy ecore.EObject
 				if len(qName) == 0 {
@@ -944,17 +957,41 @@ func (l *Decoder) setValueFromId(eObject ecore.EObject, eReference ecore.ERefere
 		position++
 	}
 
-	if position == 0 {
+	if position == 0 && !hasInvalid {
 		l.setFeatureValue(eObject, eReference, nil, -2)
 	} else {
 		l.references = append(l.references, references...)
 	}
 }
 
+// invalidHref reports an href that is not a uri.
+func (l *Decoder) invalidHref(href string, err error) {
+	l.decodeError(fmt.Sprintf("Invalid href '%s': %v", href, err))
+}
+
+// keptObject returns eObject, created for an element, or nil when its href is not a uri: it is
+// not a proxy, and is not kept.
+func (l *Decoder) keptObject(eObject ecore.EObject) ecore.EObject {
+	if eObject != nil && eObject == l.invalidProxy {
+		l.invalidProxy = nil
+		return nil
+	}
+	return eObject
+}
+
+// handleProxy sets the proxy uri of eProxy to the uri id, resolved against the uri of the resource.
+// An id that is not a uri is reported, and eProxy recorded as invalidProxy.
 func (l *Decoder) handleProxy(eProxy ecore.EObject, id string) {
+	uri, err := ecore.ParseURI(id)
+	if err != nil {
+		// as EMF's URI.createURI throws on an invalid uri: reported, and the object created for
+		// the href is not kept (audit F18)
+		l.invalidHref(id, err)
+		l.invalidProxy = eProxy
+		return
+	}
 	resourceURI := l.resource.GetURI()
-	uri, ok := ecore.ParseURI(id)
-	if ok != nil || resourceURI == nil {
+	if resourceURI == nil {
 		return
 	}
 	// resolve reference uri

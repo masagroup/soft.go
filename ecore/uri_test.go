@@ -398,3 +398,18 @@ func TestURI_ParseURILenientEscapes(t *testing.T) {
 		assert.Error(t, err, text)
 	}
 }
+
+// The uri of a UNC path has the server as host, the components of its text: it survives a reparse
+// (audit D12).
+func TestCreateFileURI_UNC(t *testing.T) {
+	uri := CreateFileURI("//srv/share/my dir/f.xml")
+	require.NotNil(t, uri)
+	assert.Equal(t, "file://srv/share/my dir/f.xml", uri.String())
+	assert.Equal(t, "srv", uri.Host())
+	assert.Equal(t, "/share/my dir/f.xml", uri.Path())
+	name, err := fileName(uri)
+	require.NoError(t, err)
+	assert.Equal(t, "//srv/share/my dir/f.xml", name)
+	// the same components as the parsed text
+	assert.Equal(t, "file://srv/share/other.xml", uri.Resolve(NewURI("../other.xml")).String())
+}

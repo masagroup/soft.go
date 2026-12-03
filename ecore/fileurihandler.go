@@ -18,7 +18,8 @@ func (fuh *FileURIHandler) CanHandle(uri *URI) bool {
 }
 
 // fileName returns the file of uri: on windows, "/C:/dir/file" is "C:/dir/file", and a path
-// without drive keeps its leading '/'
+// without drive keeps its leading '/'; the file of "file://server/share/file" is the UNC path
+// "//server/share/file"
 func fileName(uri *URI) (string, error) {
 	name := uri.Path()
 	if len(name) == 0 {
@@ -26,6 +27,10 @@ func fileName(uri *URI) (string, error) {
 	}
 	if runtime.GOOS == "windows" && len(name) >= 3 && name[0] == '/' && name[2] == ':' {
 		name = name[1:]
+	}
+	// a host other than localhost is the server of a UNC path, as EMF's toFileString
+	if host := uri.Host(); host != "" && !strings.EqualFold(host, "localhost") {
+		name = "//" + host + name
 	}
 	// the path of a uri is escaped, the name of the file is not (as EMF's toFileString)
 	if strings.IndexByte(name, '%') >= 0 {

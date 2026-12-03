@@ -65,7 +65,8 @@ func TestResourceLoadInvalid(t *testing.T) {
 	r := ecore.NewEResourceImpl()
 	r.SetURI(ecore.NewURI("testdata/xml/invalid.xml"))
 	r.Load()
-	assert.False(t, r.IsLoaded())
+	// a missing file: the resource is loaded with the error, as EMF does (audit D05)
+	assert.True(t, r.IsLoaded())
 	assert.False(t, r.GetErrors().Empty())
 }
 

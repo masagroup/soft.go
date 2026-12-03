@@ -1,6 +1,9 @@
 package ecore
 
 import (
+	"errors"
+	"io"
+	"slices"
 	"strings"
 	"testing"
 
@@ -49,7 +52,8 @@ func TestResourceLoadNoCodec(t *testing.T) {
 	r := NewEResourceImpl()
 	r.SetURI(NewURI("model.xml"))
 	r.LoadWithReader(strings.NewReader(""), nil)
-	assert.False(t, r.IsLoaded())
+	// loaded with the error, as a failed reader: the load is not attempted again (audit D05)
+	assert.True(t, r.IsLoaded())
 	require.Equal(t, 1, r.GetErrors().Size())
 	assert.Equal(t, "Unable to find codec for 'model.xml': import \"github.com/masagroup/soft.go/codec/xml\"", diagnosticError(r.GetErrors()))
 
@@ -284,8 +288,8 @@ func TestResourceUnloadDetachesContents(t *testing.T) {
 	require.True(t, r.IsLoaded())
 
 	adapter.EXPECT().NotifyChanged(mock.Anything).Maybe()
-	// unset by EAdapters().Clear() once it unsets the targets (audit A09)
-	adapter.EXPECT().UnSetTarget(child).Maybe()
+	// EAdapters().Clear() unsets the targets (audit A09)
+	adapter.EXPECT().UnSetTarget(child).Once()
 	r.Unload()
 	assert.False(t, r.IsLoaded())
 	assert.Equal(t, 0, r.GetContents().Size())
@@ -299,4 +303,100 @@ func TestResourceUnloadDetachesContents(t *testing.T) {
 	r.GetContents().Add(root)
 	assert.Equal(t, 1, r.GetContents().Size(), "an old root added back")
 	assert.Same(t, r, root.EResource())
+}
+
+// attachTestListener records the objects attached to and detached from a resource.
+type attachTestListener struct {
+	attached []EObject
+	detached []EObject
+}
+
+func (l *attachTestListener) Attached(object EObject) { l.attached = append(l.attached, object) }
+
+func (l *attachTestListener) Detached(object EObject) { l.detached = append(l.detached, object) }
+
+// A resource attaches and detaches the proper contents of an object only, as EMF's attached and
+// detached which walk getAllProperContents: an object directly in another resource, through a
+// cross-resource containment, and its contents were attached to the resource of its container
+// (audit A07).
+func TestResourceAttachedSkipsObjectsOfOtherResources(t *testing.T) {
+	node := GetFactory().CreateEClass()
+	node.SetName("Node")
+	kids := GetFactory().CreateEReference()
+	kids.SetName("kids")
+	kids.SetEType(node)
+	kids.SetUpperBound(-1)
+	kids.SetContainment(true)
+	kids.SetResolveProxies(true)
+	node.GetEStructuralFeatures().Add(kids)
+	newNode := func() EObject {
+		o := NewDynamicEObjectImpl()
+		o.SetEClass(node)
+		return o
+	}
+
+	rs := NewEResourceSetImpl()
+	r1 := rs.CreateResource(NewURI("r1.xml"))
+	r2 := rs.CreateResource(NewURI("r2.xml"))
+	listener := &attachTestListener{}
+	r2.GetResourceListeners().Add(listener)
+
+	container := newNode()
+	child := newNode()
+	grand := newNode()
+	sibling := newNode()
+	container.EGet(kids).(EList).Add(child)
+	container.EGet(kids).(EList).Add(sibling)
+	child.EGet(kids).(EList).Add(grand)
+	r1.GetContents().Add(child)
+	require.Same(t, r1, child.EResource())
+
+	r2.GetContents().Add(container)
+	assert.True(t, slices.Equal([]EObject{container, sibling}, listener.attached), "attached %d objects, want container and sibling", len(listener.attached))
+
+	r2.GetContents().Remove(container)
+	assert.True(t, slices.Equal([]EObject{container, sibling}, listener.detached), "detached %d objects, want container and sibling", len(listener.detached))
+}
+
+// failingURIHandler fails to create a reader, and counts the attempts.
+type failingURIHandler struct {
+	readers int
+}
+
+func (h *failingURIHandler) CanHandle(*URI) bool { return true }
+
+func (h *failingURIHandler) CreateReader(*URI) (io.ReadCloser, error) {
+	h.readers++
+	return nil, errors.New("no such file")
+}
+
+func (h *failingURIHandler) CreateWriter(*URI) (io.WriteCloser, error) {
+	return nil, errors.New("read only")
+}
+
+// A resource whose reader cannot be created is loaded, with the error, as EMF's ResourceImpl.load
+// which sets it loaded before rethrowing: it stayed not loaded, and each proxy resolution opened
+// the file again (audit D05).
+func TestResourceLoadReaderErrorIsLoaded(t *testing.T) {
+	handler := &failingURIHandler{}
+	converter := NewEURIConverterImpl()
+	converter.uriHandlers = NewImmutableEList([]any{handler})
+	rs := NewEResourceSetImpl()
+	rs.SetURIConverter(converter)
+
+	for range 10 {
+		assert.Nil(t, rs.GetEObject(NewURI("missing.xml#//@a.0"), true))
+	}
+	assert.Equal(t, 1, handler.readers, "the reader is created once")
+	require.Equal(t, 1, rs.GetResources().Size())
+	r := rs.GetResources().Get(0).(EResource)
+	assert.True(t, r.IsLoaded())
+	assert.False(t, r.IsLoading())
+	require.Equal(t, 1, r.GetErrors().Size())
+	assert.Equal(t, "Unable to create reader for 'missing.xml' :no such file", diagnosticError(r.GetErrors()))
+
+	// a caller retries with Unload then Load
+	r.Unload()
+	r.Load()
+	assert.Equal(t, 2, handler.readers)
 }

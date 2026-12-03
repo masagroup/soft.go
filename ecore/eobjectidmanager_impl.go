@@ -43,6 +43,9 @@ func (m *EObjectIDManagerImpl) SetID(eObject EObject, id any) error {
 		id = ""
 	}
 	if newID, isString := id.(string); isString {
+		if eObject.EClass().GetEIDAttribute() == nil {
+			return fmt.Errorf("object of class '%s' has no id attribute", eObject.EClass().GetName())
+		}
 		SetEObjectID(eObject, newID)
 
 		oldID := m.objectToID[eObject]
@@ -66,22 +69,36 @@ func (m *EObjectIDManagerImpl) SetID(eObject EObject, id any) error {
 
 func (m *EObjectIDManagerImpl) UnRegister(eObject EObject) {
 	if id, isPresent := m.objectToID[eObject]; isPresent {
-		delete(m.idToObject, id)
+		// another object of the same id registered after it keeps the id
+		if m.idToObject[id] == eObject {
+			delete(m.idToObject, id)
+		}
 		delete(m.objectToID, eObject)
 	}
 }
 
+// GetID returns the current id of a registered object: its id attribute may have changed since
+// its registration (audit D08).
 func (m *EObjectIDManagerImpl) GetID(eObject EObject) any {
-	if id, isPresent := m.objectToID[eObject]; isPresent {
-		return id
+	if _, isPresent := m.objectToID[eObject]; isPresent {
+		if id := GetEObjectID(eObject); len(id) > 0 {
+			return id
+		}
 	}
 	return nil
 }
 
+// GetEObject returns the object registered for id if id is still its id: an object renamed since
+// its registration is dropped (audit D08). The resource looks a miss up in its contents.
 func (m *EObjectIDManagerImpl) GetEObject(id any) EObject {
 	switch i := id.(type) {
 	case string:
-		return m.idToObject[i]
+		eObject := m.idToObject[i]
+		if eObject != nil && GetEObjectID(eObject) != i {
+			delete(m.idToObject, i)
+			return nil
+		}
+		return eObject
 	default:
 		return nil
 	}

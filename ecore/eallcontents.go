@@ -158,6 +158,54 @@ func yieldContents(o EObject, features []any, table *EClassTransitionsTable, res
 	return true
 }
 
+// properContents returns the proper contents of o, without resolving proxies, as EMF's
+// EcoreUtil.getAllProperContents(o, false): a content directly in a resource, through a
+// cross-resource containment, and its own contents are skipped.
+func properContents(o EObject) iter.Seq[EObject] {
+	return func(yield func(EObject) bool) {
+		yieldProperContents(o, (*EClassTransitionsTable)(nil).transitions(o.EClass()).features, yield)
+	}
+}
+
+// yieldProperContents yields the proper contents of the values of the containment features of o,
+// false when the iteration is stopped.
+func yieldProperContents(o EObject, features []any, yield func(EObject) bool) bool {
+	for _, f := range features {
+		feature := f.(EStructuralFeature)
+		if feature.IsMany() && !o.EIsSet(feature) {
+			continue
+		}
+		value := o.EGetResolve(feature, false)
+		if feature.IsMany() {
+			list := value.(EList)
+			if objects, _ := list.(EObjectList); objects != nil {
+				list = objects.GetUnResolvedList()
+			}
+			for it := list.Iterator(); it.HasNext(); {
+				if !yieldProperContent(it.Next().(EObject), yield) {
+					return false
+				}
+			}
+		} else if child, _ := value.(EObject); child != nil && !yieldProperContent(child, yield) {
+			return false
+		}
+	}
+	return true
+}
+
+// yieldProperContent yields child and its proper contents unless it is directly in a resource,
+// false when the iteration is stopped.
+func yieldProperContent(child EObject, yield func(EObject) bool) bool {
+	if internal, _ := child.(EObjectInternal); internal != nil && internal.EInternalResource() != nil {
+		return true
+	}
+	if !yield(child) {
+		return false
+	}
+	features := (*EClassTransitionsTable)(nil).transitions(child.EClass()).features
+	return len(features) == 0 || yieldProperContents(child, features, yield)
+}
+
 // eAllContentsFrame is the walk of the contents of an object: its features from cursor, then
 // values, the remaining values of the current many feature.
 type eAllContentsFrame struct {
@@ -232,6 +280,11 @@ func (it *eAllContentsIterator) HasNext() bool {
 		if next == nil {
 			it.stack[last] = eAllContentsFrame{}
 			it.stack = it.stack[:last]
+			if last == it.prunable {
+				// the contents of the last object returned are walked: a frame pushed later at
+				// this index is the one of another object, which Prune must not remove
+				it.prunable = -1
+			}
 			continue
 		}
 		state := it.table.transitions(next.EClass())

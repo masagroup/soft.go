@@ -103,6 +103,20 @@ func (eStructuralFeature *EStructuralFeatureExt) SetFeatureID(newFeatureID int) 
 	eStructuralFeature.featureID = newFeatureID
 }
 
+// SetName sets the name and invalidates the caches of the containing class, as EMF's
+// EStructuralFeatureImpl.setName: the class found the feature by its old name (audit C04).
+func (eStructuralFeature *EStructuralFeatureExt) SetName(newName string) {
+	eStructuralFeature.EStructuralFeatureImpl.SetName(newName)
+	eStructuralFeature.setClassModified(ECLASS__ESTRUCTURAL_FEATURES)
+}
+
+// setClassModified invalidates the values of the containing class derived from featureID.
+func (eStructuralFeature *EStructuralFeatureExt) setClassModified(featureID int) {
+	if eClass, _ := eStructuralFeature.EInternalContainer().(eClassModifiable); eClass != nil {
+		eClass.setModified(featureID)
+	}
+}
+
 func IsBidirectional(feature EStructuralFeature) bool {
 	ref, isRef := feature.(EReference)
 	if isRef {

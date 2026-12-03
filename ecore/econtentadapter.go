@@ -46,10 +46,8 @@ func (adapter *EContentAdapter) SetTarget(notifier ENotifier) {
 		l := eObject.EContents().(EObjectList)
 		l = l.GetUnResolvedList().(EObjectList)
 		for it := l.Iterator(); it.HasNext(); {
-			n := it.Next().(EObject)
-			if !n.EIsProxy() {
-				adapter.addAdapter(n)
-			}
+			// proxies included: the RESOLVE branch moves the adapter to the resolved object
+			adapter.addAdapter(it.Next().(ENotifier))
 		}
 	} else {
 		var it EIterator
@@ -72,7 +70,12 @@ func (adapter *EContentAdapter) UnSetTarget(notifier ENotifier) {
 	adapter.AbstractEAdapter.UnSetTarget(notifier)
 	switch t := notifier.(type) {
 	case EObject:
-		for it := t.EContents().Iterator(); it.HasNext(); {
+		contents := t.EContents()
+		if l, _ := contents.(EObjectList); l != nil && !adapter.resolveProxies {
+			// do not resolve the proxies to remove a non resolving adapter
+			contents = l.GetUnResolvedList()
+		}
+		for it := contents.Iterator(); it.HasNext(); {
 			notifier, _ := it.Next().(ENotifier)
 			adapter.removeAdapterWithChecks(notifier, false, true)
 		}
@@ -119,7 +122,7 @@ func (adapter *EContentAdapter) handleContainment(notification ENotification) {
 		// Checking here avoids having to check during addAdapter.
 		//
 		oldNotifier, _ := notification.GetOldValue().(ENotifier)
-		if oldNotifier != nil && oldNotifier.EAdapters().Contains(adapter) {
+		if oldNotifier != nil && oldNotifier.EAdapters().Contains(adapter.interfaces) {
 			adapter.removeAdapter(oldNotifier)
 			adapter.addAdapter(notification.GetNewValue().(ENotifier))
 		}
@@ -178,12 +181,12 @@ func (adapter *EContentAdapter) removeAdapterWithChecks(notifier ENotifier, chec
 		if checkContainer || checkResource {
 			if internalEObject, _ := notifier.(EObjectInternal); internalEObject != nil {
 				if checkResource {
-					if internalResource := internalEObject.EInternalResource(); internalResource != nil && internalResource.EAdapters().Contains(adapter) {
+					if internalResource := internalEObject.EInternalResource(); internalResource != nil && internalResource.EAdapters().Contains(adapter.interfaces) {
 						return
 					}
 				}
 				if checkContainer {
-					if internalContainer := internalEObject.EInternalContainer(); internalContainer != nil && internalContainer.EAdapters().Contains(adapter) {
+					if internalContainer := internalEObject.EInternalContainer(); internalContainer != nil && internalContainer.EAdapters().Contains(adapter.interfaces) {
 						return
 					}
 				}

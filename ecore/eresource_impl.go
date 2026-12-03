@@ -181,6 +181,10 @@ type EResourceImpl struct {
 	// idless is set by a scan that met no object whose class declares an id attribute: until such
 	// an object is attached, a rescan finds nothing whatever was renamed
 	idless bool
+	// unindexed is set when an object whose class declares an id attribute is attached without
+	// id: its id, set later (a decoder attaching it before setting its attributes), is found by a
+	// rescan only, which a miss while loading does then
+	unindexed bool
 }
 
 // NewBasicEObject is BasicEObject constructor
@@ -320,7 +324,11 @@ func (r *EResourceImpl) getIDForObject(eObject EObject) string {
 
 func (r *EResourceImpl) getObjectByID(id string) EObject {
 	if r.objectIDManager != nil {
-		return r.objectIDManager.GetEObject(id)
+		// a miss is looked up in the id attributes of the contents, as EMF's
+		// XMLResourceImpl.getEObjectByID (audit D08)
+		if eObject := r.objectIDManager.GetEObject(id); eObject != nil {
+			return eObject
+		}
 	}
 	r.idMutex.Lock()
 	defer r.idMutex.Unlock()
@@ -329,9 +337,10 @@ func (r *EResourceImpl) getObjectByID(id string) EObject {
 		return eObject
 	}
 	// while loading, the attached objects are indexed as they come: a miss is an object not
-	// decoded yet (a forward reference), a rescan of the partial contents would find nothing;
-	// nor would a rescan of a tree without id attribute
-	if eObject == nil && r.idIndex != nil && (r.isLoading || r.idless) {
+	// decoded yet (a forward reference), a rescan of the partial contents would find nothing,
+	// unless an object was attached before its id was set (audit D07); nor would a rescan of a
+	// tree without id attribute
+	if eObject == nil && r.idIndex != nil && ((r.isLoading && !r.unindexed) || r.idless) {
 		return nil
 	}
 	// A miss or a stale entry: rescan, keeping the first object of the tree for each id. The
@@ -350,6 +359,8 @@ func (r *EResourceImpl) getObjectByID(id string) EObject {
 	}
 	r.idIndex = index
 	r.idless = idless
+	// the ids set since the attach of their objects are indexed
+	r.unindexed = false
 	return index[id]
 }
 
@@ -388,10 +399,12 @@ func (r *EResourceImpl) IsAttachedDetachedRequired() bool {
 	return r.objectIDManager != nil || r.hasIDIndex() || (r.listeners != nil && !r.listeners.Empty())
 }
 
+// Attached attaches object and its proper contents to the resource, as EMF's attached: a content
+// directly in another resource is not attached (audit A07).
 func (r *EResourceImpl) Attached(object EObject) {
 	if resourceInternal := r.AsEResourceInternal(); resourceInternal.IsAttachedDetachedRequired() {
 		resourceInternal.DoAttached(object)
-		for o := range allContents(object, nil, false) {
+		for o := range properContents(object) {
 			resourceInternal.DoAttached(o)
 		}
 	}
@@ -410,10 +423,11 @@ func (r *EResourceImpl) DoAttached(object EObject) {
 	}
 }
 
+// Detached detaches object and its proper contents from the resource, as EMF's detached.
 func (r *EResourceImpl) Detached(object EObject) {
 	if resourceInternal := r.AsEResourceInternal(); resourceInternal.IsAttachedDetachedRequired() {
 		resourceInternal.DoDetached(object)
-		for o := range allContents(object, nil, false) {
+		for o := range properContents(object) {
 			resourceInternal.DoDetached(o)
 		}
 	}
@@ -466,9 +480,7 @@ func (r *EResourceImpl) LoadWithOptions(options map[string]any) {
 		if uriConverter != nil && r.uri != nil {
 			rd, err := uriConverter.CreateReader(r.uri)
 			if err != nil {
-				errors := r.GetErrors()
-				errors.Clear()
-				errors.Add(NewEDiagnosticImpl("Unable to create reader for '"+r.uri.String()+"' :"+err.Error(), r.uri.String(), 0, 0))
+				r.loadFailed("Unable to create reader for '" + r.uri.String() + "' :" + err.Error())
 			} else if rd != nil {
 				r.LoadWithReader(rd, options)
 				if err := rd.Close(); err != nil {
@@ -483,13 +495,9 @@ func (r *EResourceImpl) LoadWithReader(rd io.Reader, options map[string]any) {
 	if !r.isLoaded {
 		codecs := r.GetCodecRegistry()
 		if codec := codecs.GetCodec(r.uri); codec == nil {
-			errors := r.GetErrors()
-			errors.Clear()
-			errors.Add(NewEDiagnosticImpl(codecNotFoundMessage(r.uri), r.uriString(), 0, 0))
+			r.loadFailed(codecNotFoundMessage(r.uri))
 		} else if decoder := codec.NewDecoder(r.AsEResource(), rd, options); decoder == nil {
-			errors := r.GetErrors()
-			errors.Clear()
-			errors.Add(NewEDiagnosticImpl("Unable to create decoder for '"+r.uriString()+"'", r.uriString(), 0, 0))
+			r.loadFailed("Unable to create decoder for '" + r.uriString() + "'")
 		} else {
 			r.isLoading = true
 			ri := r.AsEResourceInternal()
@@ -506,6 +514,23 @@ func (r *EResourceImpl) LoadWithReader(rd io.Reader, options map[string]any) {
 			}
 			r.isLoading = false
 		}
+	}
+}
+
+// loadFailed makes the resource loaded, with message as its only error, as EMF's ResourceImpl.load
+// does when the input stream cannot be created: the load is attempted once, it was attempted again
+// at each lookup of the resource in its set, each proxy resolution (audit D05). A caller that wants
+// to retry calls Unload then Load.
+func (r *EResourceImpl) loadFailed(message string) {
+	n := r.AsEResourceInternal().BasicSetLoaded(true, nil)
+	if r.warnings != nil {
+		r.warnings.Clear()
+	}
+	errors := r.GetErrors()
+	errors.Clear()
+	errors.Add(NewEDiagnosticImpl(message, r.uriString(), 0, 0))
+	if n != nil {
+		n.Dispatch()
 	}
 }
 
@@ -579,13 +604,16 @@ func (r *EResourceImpl) indexAttached(object EObject) {
 	r.idMutex.Lock()
 	defer r.idMutex.Unlock()
 	if r.idIndex != nil {
-		if object.EClass().GetEIDAttribute() != nil {
+		hasIDAttribute := object.EClass().GetEIDAttribute() != nil
+		if hasIDAttribute {
 			r.idless = false
 		}
 		if id := GetEObjectID(object); id != "" {
 			if _, known := r.idIndex[id]; !known {
 				r.idIndex[id] = object
 			}
+		} else if hasIDAttribute {
+			r.unindexed = true
 		}
 	}
 }

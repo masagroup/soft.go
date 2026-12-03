@@ -41,6 +41,12 @@ type EClassExt struct {
 	// may take the build mutex of a super class, never its own twice. Reads of built values
 	// never take it. See eClassBuild for the order in which builds take it.
 	buildMutex sync.Mutex
+	// cycleMutex serializes the builds in a cycle of super types whose first class is this one
+	// (see eClassBuild). It is not used by a class in no cycle.
+	cycleMutex sync.Mutex
+	// order is the rank of the class among the classes created: the first class of a cycle is the
+	// one of lowest order.
+	order uint64
 
 	subClassesMutex sync.Mutex
 	subClasses      []eClassSubClasses
@@ -184,78 +190,138 @@ func superValue(superClass EClass, build *eClassBuild, internal func(eClassHiera
 }
 
 // eClassBuild is a build of derived values in progress in one goroutine, used by that goroutine
-// only: it holds the build mutex of each class it builds, each one a sub class of the next.
-// Builds take the build mutexes from the sub classes to the super classes, so they can wait for
-// one another in a cycle only when the super types are in a cycle (audit C09). A build that
-// reaches such a cycle holds cycleBuildMutex, taken before any build mutex: the builds of a cycle
-// never run at the same time, and the other builds never take the build mutex of a class of a
-// cycle.
+// only: it holds the build mutex of each class it builds, each one a sub class of the next
+// (audit C09).
+//
+// Builds take the build mutexes from the sub classes to the super classes: they wait for one
+// another in a cycle only when the super types are in a cycle. The classes of a cycle of super
+// types are then seen as one: a build enters a cycle by the cycle mutex of its first class (the
+// one of lowest order), held until it leaves the cycle, and takes the build mutexes of the
+// classes of the cycle under it only. The cycle mutexes and the build mutexes of the classes in
+// no cycle are then taken from the sub classes to the super classes of an acyclic hierarchy, each
+// one while holding those of its sub classes only: no build waits for another one in a cycle.
 type eClassBuild struct {
-	// held are the classes whose build mutex the build holds, the class it started from first
-	held []*EClassExt
-	// cycle reports whether the build holds cycleBuildMutex
-	cycle bool
+	// held are the classes the build holds, the class it started from first
+	held []heldClass
+	// firstOfCycle is the first class of the cycle of each class in a cycle of super types,
+	// reached from the class the build started from; nil when there is no cycle
+	firstOfCycle map[*EClassExt]*EClassExt
 }
 
-// cycleBuildMutex serializes the builds that reach a cycle of super types (see eClassBuild)
-var cycleBuildMutex sync.Mutex
+// heldClass is a class whose build mutex a build holds
+type heldClass struct {
+	eClass *EClassExt
+	// cycle is the first class of the cycle the build entered with this class, whose cycle mutex
+	// it holds; nil when it entered no cycle with it
+	cycle *EClassExt
+}
+
+// eClassOrder ranks the classes in the order of their creation (see EClassExt.order)
+var eClassOrder atomic.Uint64
 
 // enterBuild takes the build mutex of the class for build, a new build when nil, and returns the
 // build. It returns nil, without the mutex, when build holds the build mutex of the class already:
 // the class is in a cycle of super types with the classes of build.
 func (eClass *EClassExt) enterBuild(build *eClassBuild) *eClassBuild {
 	if build == nil {
-		build = &eClassBuild{}
-		if reachesSuperTypesCycle(eClass) {
-			cycleBuildMutex.Lock()
-			build.cycle = true
-		}
-	} else if slices.Contains(build.held, eClass) {
+		build = &eClassBuild{firstOfCycle: superTypesCycles(eClass)}
+	} else if slices.ContainsFunc(build.held, func(h heldClass) bool { return h.eClass == eClass }) {
 		return nil
 	}
+	held := heldClass{eClass: eClass}
+	if first := build.firstOfCycle[eClass]; first != nil && !build.inCycle(first) {
+		first.cycleMutex.Lock()
+		held.cycle = first
+	}
 	eClass.buildMutex.Lock()
-	build.held = append(build.held, eClass)
+	build.held = append(build.held, held)
 	return build
 }
 
-// exitBuild releases the build mutex taken by enterBuild for build, and cycleBuildMutex with the
-// last one.
+// exitBuild releases the build mutex taken by enterBuild for build, and the cycle mutex taken with
+// it.
 func (eClass *EClassExt) exitBuild(build *eClassBuild) {
+	held := build.held[len(build.held)-1]
 	build.held = build.held[:len(build.held)-1]
 	eClass.buildMutex.Unlock()
-	if len(build.held) == 0 && build.cycle {
-		build.cycle = false
-		cycleBuildMutex.Unlock()
+	if held.cycle != nil {
+		held.cycle.cycleMutex.Unlock()
 	}
 }
 
-// reachesSuperTypesCycle reports whether the super types of the class, transitively, are in a
-// cycle. The super types of a class are created with it (see Initialize), and read without lock.
-// A class that is not an EClassExt ends the walk: it builds its values on its own.
-func reachesSuperTypesCycle(eClass *EClassExt) bool {
-	const (
-		visiting = 1
-		visited  = 2
+// inCycle reports whether build holds the cycle mutex of first
+func (build *eClassBuild) inCycle(first *EClassExt) bool {
+	return slices.ContainsFunc(build.held, func(h heldClass) bool { return h.cycle == first })
+}
+
+// superTypesCycles returns the first class of the cycle of each class in a cycle of super types
+// reached from the class, nil when there is none: the strongly connected components of the super
+// types (Tarjan). The super types of a class are created with it (see Initialize), and read
+// without lock. A class that is not an EClassExt ends the walk: it builds its values on its own.
+func superTypesCycles(eClass *EClassExt) map[*EClassExt]*EClassExt {
+	var (
+		firstOfCycle map[*EClassExt]*EClassExt
+		index        = map[*EClassExt]int{}
+		lowLink      = map[*EClassExt]int{}
+		stack        []*EClassExt
+		onStack      = map[*EClassExt]bool{}
 	)
-	state := map[*EClassExt]int{}
-	var walk func(c *EClassExt) bool
-	walk = func(c *EClassExt) bool {
-		switch state[c] {
-		case visiting:
-			return true
-		case visited:
-			return false
-		}
-		state[c] = visiting
+	var visit func(c *EClassExt)
+	visit = func(c *EClassExt) {
+		index[c] = len(index)
+		lowLink[c] = index[c]
+		stack = append(stack, c)
+		onStack[c] = true
+		selfLoop := false
 		for superClass := range c.GetESuperTypes().All() {
-			if superExt, ok := superClass.(*EClassExt); ok && walk(superExt) {
-				return true
+			superExt, ok := superClass.(*EClassExt)
+			switch {
+			case !ok:
+			case superExt == c:
+				selfLoop = true
+			case !isVisited(index, superExt):
+				visit(superExt)
+				lowLink[c] = min(lowLink[c], lowLink[superExt])
+			case onStack[superExt]:
+				lowLink[c] = min(lowLink[c], index[superExt])
 			}
 		}
-		state[c] = visited
-		return false
+		if lowLink[c] != index[c] {
+			return
+		}
+		// c is the root of a component: the classes above it on the stack
+		i := len(stack) - 1
+		for stack[i] != c {
+			i--
+		}
+		component := stack[i:]
+		stack = stack[:i]
+		for _, member := range component {
+			onStack[member] = false
+		}
+		if len(component) == 1 && !selfLoop {
+			return
+		}
+		first := component[0]
+		for _, member := range component {
+			if member.order < first.order {
+				first = member
+			}
+		}
+		if firstOfCycle == nil {
+			firstOfCycle = map[*EClassExt]*EClassExt{}
+		}
+		for _, member := range component {
+			firstOfCycle[member] = first
+		}
 	}
-	return walk(eClass)
+	visit(eClass)
+	return firstOfCycle
+}
+
+func isVisited(index map[*EClassExt]int, c *EClassExt) bool {
+	_, visited := index[c]
+	return visited
 }
 
 type eSuperAdapter struct {
@@ -314,6 +380,7 @@ func newEClassExt() *EClassExt {
 
 func (eClass *EClassExt) Initialize() {
 	eClass.EClassImpl.Initialize()
+	eClass.order = eClassOrder.Add(1)
 	eClass.adapter = &eSuperAdapter{class: eClass}
 	eClass.EAdapters().Add(eClass.adapter)
 	// created now, not at the first access: the lists the derived values are built from are read

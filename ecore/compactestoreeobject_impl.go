@@ -193,6 +193,11 @@ func (o *CompactEStoreEObjectImpl) EDynamicSet(dynamicFeatureID int, value any) 
 		}
 	}
 
+	if value == nil {
+		// a value read before is not cached after the set (audit E04)
+		o.unsetCached(dynamicFeatureID)
+		return
+	}
 	o.setCached(dynamicFeatureID, value)
 }
 

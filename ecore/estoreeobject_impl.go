@@ -267,18 +267,23 @@ func (o *EStoreEObjectImpl) EDynamicSet(dynamicFeatureID int, value any) {
 		}
 	}
 	// cached, or no store or transient feature: the cache is the only place of the value
+	if value == nil {
+		// a value read before is not cached after the set (audit E04)
+		o.unsetCached(dynamicFeatureID)
+		return
+	}
 	o.setCached(dynamicFeatureID, value)
 }
 
 func (o *EStoreEObjectImpl) EDynamicUnset(dynamicFeatureID int) {
 	o.mutex.Lock()
 	defer o.mutex.Unlock()
-	// retrieve previous value and unset properties
-	o.unsetCached(dynamicFeatureID)
 	eFeature := o.eDynamicFeature(dynamicFeatureID)
 	if store := o.config.Load().getStore(); store != nil && !eFeature.IsTransient() {
 		store.UnSet(o.AsEObject(), eFeature)
 	}
+	// after the store: a value read from the store before is not cached after the unset (audit E04)
+	o.unsetCached(dynamicFeatureID)
 }
 
 func (o *EStoreEObjectImpl) eDynamicFeature(dynamicFeatureID int) EStructuralFeature {

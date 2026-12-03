@@ -88,10 +88,10 @@ func (b *bookImpl) SetAuthor(newAuthor Writer) {
 	if newAuthor != b.author {
 		var notifications ecore.ENotificationChain
 		if oldAuthorInternal, _ := b.author.(ecore.EObjectInternal); oldAuthorInternal != nil {
-			notifications = oldAuthorInternal.EInverseRemove(b.AsEObject(), ecore.OppositeFeatureID(oldAuthorInternal, func() ecore.EClass { return GetPackage().GetWriter() }, WRITER__BOOKS), notifications)
+			notifications = oldAuthorInternal.EInverseRemove(b.AsEObject(), WRITER__BOOKS, GetPackage().GetWriter(), notifications)
 		}
 		if newAuthorInternal, _ := newAuthor.(ecore.EObjectInternal); newAuthorInternal != nil {
-			notifications = newAuthorInternal.EInverseAdd(b.AsEObject(), ecore.OppositeFeatureID(newAuthorInternal, func() ecore.EClass { return GetPackage().GetWriter() }, WRITER__BOOKS), notifications)
+			notifications = newAuthorInternal.EInverseAdd(b.AsEObject(), WRITER__BOOKS, GetPackage().GetWriter(), notifications)
 		}
 		notifications = b.asBasics().basicSetAuthor(newAuthor, notifications)
 		if notifications != nil {
@@ -286,7 +286,7 @@ func (b *bookImpl) EBasicInverseAdd(otherEnd ecore.EObject, featureID int, notif
 		author := b.author
 		if author != nil {
 			authorInternal := author.(ecore.EObjectInternal)
-			msgs = authorInternal.EInverseRemove(b.AsEObject(), ecore.OppositeFeatureID(authorInternal, func() ecore.EClass { return GetPackage().GetWriter() }, WRITER__BOOKS), msgs)
+			msgs = authorInternal.EInverseRemove(b.AsEObject(), WRITER__BOOKS, GetPackage().GetWriter(), msgs)
 		}
 		return b.asBasics().basicSetAuthor(otherEnd.(Writer), msgs)
 	default:

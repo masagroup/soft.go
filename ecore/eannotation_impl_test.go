@@ -77,8 +77,7 @@ func TestEAnnotationEModelElementSet(t *testing.T) {
 	// set with the mock value
 	mockValue := NewMockEModelElement(t)
 	mockResource := NewMockEResource(t)
-	mockValue.EXPECT().EDerivedFeatureID(GetPackage().GetEModelElement(), EMODEL_ELEMENT__EANNOTATIONS).Return(EMODEL_ELEMENT__EANNOTATIONS).Once()
-	mockValue.EXPECT().EInverseAdd(o, EMODEL_ELEMENT__EANNOTATIONS, nil).Return(nil).Once()
+	mockValue.EXPECT().EInverseAdd(o, EMODEL_ELEMENT__EANNOTATIONS, GetPackage().GetEModelElement(), nil).Return(nil).Once()
 	mockValue.EXPECT().EResource().Return(mockResource).Once()
 	mockResource.EXPECT().Attached(o).Once()
 	mockAdapter.EXPECT().NotifyChanged(mock.Anything).Once()
@@ -94,10 +93,9 @@ func TestEAnnotationEModelElementSet(t *testing.T) {
 	mockValue2 := NewMockEModelElement(t)
 	mockResource2 := NewMockEResource(t)
 	mockValue.EXPECT().EClass().Return(GetPackage().GetEModelElement()).Once()
-	mockValue.EXPECT().EInverseRemove(o, EMODEL_ELEMENT__EANNOTATIONS, nil).Return(nil).Once()
+	mockValue.EXPECT().EInverseRemove(o, EMODEL_ELEMENT__EANNOTATIONS, nil, nil).Return(nil).Once()
 	mockValue.EXPECT().EResource().Return(mockResource).Once()
-	mockValue2.EXPECT().EDerivedFeatureID(GetPackage().GetEModelElement(), EMODEL_ELEMENT__EANNOTATIONS).Return(EMODEL_ELEMENT__EANNOTATIONS).Once()
-	mockValue2.EXPECT().EInverseAdd(o, EMODEL_ELEMENT__EANNOTATIONS, nil).Return(nil).Once()
+	mockValue2.EXPECT().EInverseAdd(o, EMODEL_ELEMENT__EANNOTATIONS, GetPackage().GetEModelElement(), nil).Return(nil).Once()
 	mockValue2.EXPECT().EResource().Return(mockResource2).Once()
 	mockResource.EXPECT().Detached(o).Once()
 	mockResource2.EXPECT().Attached(o).Once()
@@ -171,7 +169,7 @@ func TestEAnnotationESetFromID(t *testing.T) {
 		// list with a value
 		mockValue := NewMockEObjectInternal(t)
 		l := NewImmutableEList([]any{mockValue})
-		mockValue.EXPECT().EInverseAdd(o, EOPPOSITE_FEATURE_BASE-EANNOTATION__CONTENTS, mock.Anything).Return(nil).Once()
+		mockValue.EXPECT().EInverseAdd(o, EOPPOSITE_FEATURE_BASE-EANNOTATION__CONTENTS, nil, mock.Anything).Return(nil).Once()
 
 		// set list with new contents
 		o.ESetFromID(EANNOTATION__CONTENTS, l)
@@ -203,8 +201,7 @@ func TestEAnnotationESetFromID(t *testing.T) {
 		mockValue := NewMockEModelElement(t)
 		mockValue.EXPECT().EIsProxy().Return(false).Once()
 		mockValue.EXPECT().EResource().Return(nil).Once()
-		mockValue.EXPECT().EDerivedFeatureID(GetPackage().GetEModelElement(), EMODEL_ELEMENT__EANNOTATIONS).Return(EMODEL_ELEMENT__EANNOTATIONS).Once()
-		mockValue.EXPECT().EInverseAdd(o, EMODEL_ELEMENT__EANNOTATIONS, nil).Return(nil).Once()
+		mockValue.EXPECT().EInverseAdd(o, EMODEL_ELEMENT__EANNOTATIONS, GetPackage().GetEModelElement(), nil).Return(nil).Once()
 		o.ESetFromID(EANNOTATION__EMODEL_ELEMENT, mockValue)
 		assert.Equal(t, mockValue, o.EGetFromID(EANNOTATION__EMODEL_ELEMENT, false))
 		mock.AssertExpectationsForObjects(t, mockValue)
@@ -295,7 +292,7 @@ func TestEAnnotationEBasicInverseAdd(t *testing.T) {
 		mockOther.EXPECT().EIsProxy().Return(false).Once()
 		mockObject.EXPECT().EResource().Return(nil).Once()
 		mockObject.EXPECT().EClass().Return(GetPackage().GetEModelElement()).Once()
-		mockObject.EXPECT().EInverseRemove(o, EMODEL_ELEMENT__EANNOTATIONS, nil).Return(nil).Once()
+		mockObject.EXPECT().EInverseRemove(o, EMODEL_ELEMENT__EANNOTATIONS, nil, nil).Return(nil).Once()
 		o.EBasicInverseAdd(mockOther, EANNOTATION__EMODEL_ELEMENT, nil)
 		assert.Equal(t, mockOther, o.GetEModelElement())
 		mock.AssertExpectationsForObjects(t, mockObject, mockOther)
@@ -313,7 +310,7 @@ func TestEAnnotationEBasicInverseRemove(t *testing.T) {
 	{
 		// initialize list with a mock object
 		mockObject := NewMockEObjectInternal(t)
-		mockObject.EXPECT().EInverseAdd(o, EOPPOSITE_FEATURE_BASE-EANNOTATION__CONTENTS, mock.Anything).Return(nil).Once()
+		mockObject.EXPECT().EInverseAdd(o, EOPPOSITE_FEATURE_BASE-EANNOTATION__CONTENTS, nil, mock.Anything).Return(nil).Once()
 
 		l := o.GetContents()
 		l.Add(mockObject)

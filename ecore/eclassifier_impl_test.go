@@ -233,7 +233,7 @@ func TestEClassifierEBasicInverseAdd(t *testing.T) {
 		mockOther.EXPECT().EIsProxy().Return(false).Once()
 		mockObject.EXPECT().EResource().Return(nil).Once()
 		mockObject.EXPECT().EClass().Return(GetPackage().GetEPackage()).Once()
-		mockObject.EXPECT().EInverseRemove(o, EPACKAGE__ECLASSIFIERS, nil).Return(nil).Once()
+		mockObject.EXPECT().EInverseRemove(o, EPACKAGE__ECLASSIFIERS, nil, nil).Return(nil).Once()
 		o.EBasicInverseAdd(mockOther, ECLASSIFIER__EPACKAGE, nil)
 		assert.Equal(t, mockOther, o.GetEPackage())
 		mock.AssertExpectationsForObjects(t, mockObject, mockOther)

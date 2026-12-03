@@ -136,7 +136,7 @@ func TestReflectiveEObjectImpl_ESetResource(t *testing.T) {
 	mockReference.EXPECT().IsResolveProxies().Return(false).Once()
 	mockContainer.EXPECT().EClass().Return(mockContainerClass).Once()
 	mockContainerClass.EXPECT().GetFeatureID(mockReference).Return(1).Once()
-	mockContainer.EXPECT().EInverseRemove(o, 1, mockNotifications).Return(mockNotifications).Once()
+	mockContainer.EXPECT().EInverseRemove(o, 1, nil, mockNotifications).Return(mockNotifications).Once()
 	mockContainer.EXPECT().EResource().Return(mockResource).Once()
 	mockResource.EXPECT().Detached(o).Once()
 	assert.Equal(t, mockNotifications, o.ESetResource(mockResource, mockNotifications))
@@ -339,7 +339,7 @@ func TestReflectiveEObjectImpl_SetContainer(t *testing.T) {
 
 	// set reference as mockObject
 	mockObject.EXPECT().EResource().Return(nil).Once()
-	mockObject.EXPECT().EInverseAdd(o, 0, nil).Return(nil).Once()
+	mockObject.EXPECT().EInverseAdd(o, 0, nil, nil).Return(nil).Once()
 	mockObject.EXPECT().EClass().Return(mockObjectClass).Once()
 	mockOpposite.EXPECT().IsContainment().Return(true).Once()
 	mockReference.EXPECT().GetEOpposite().Return(mockOpposite).Twice()
@@ -367,7 +367,7 @@ func TestReflectiveEObjectImpl_SetContainer(t *testing.T) {
 	mock.AssertExpectationsForObjects(t, mockClass, mockReference, mockOpposite, mockObject, mockObjectClass)
 
 	// set reference as nil
-	mockObject.EXPECT().EInverseRemove(o.GetInterfaces(), 0, nil).Return(nil).Once()
+	mockObject.EXPECT().EInverseRemove(o.GetInterfaces(), 0, nil, nil).Return(nil).Once()
 	mockObject.EXPECT().EResource().Return(nil).Once()
 	mockOpposite.EXPECT().IsContainment().Return(true).Once()
 	mockObject.EXPECT().EClass().Return(mockObjectClass).Once()
@@ -400,7 +400,7 @@ func TestReflectiveEObjectImpl_UnSetContainer(t *testing.T) {
 
 	// set reference as mockObject
 	mockObject.EXPECT().EResource().Return(nil).Once()
-	mockObject.EXPECT().EInverseAdd(o, 0, nil).Return(nil).Once()
+	mockObject.EXPECT().EInverseAdd(o, 0, nil, nil).Return(nil).Once()
 	mockObject.EXPECT().EClass().Return(mockObjectClass).Once()
 	mockOpposite.EXPECT().IsContainment().Return(true).Once()
 	mockReference.EXPECT().GetEOpposite().Return(mockOpposite).Twice()
@@ -411,7 +411,7 @@ func TestReflectiveEObjectImpl_UnSetContainer(t *testing.T) {
 	mock.AssertExpectationsForObjects(t, mockClass, mockReference, mockOpposite, mockObject, mockObjectClass)
 
 	// unset
-	mockObject.EXPECT().EInverseRemove(o.GetInterfaces(), 0, nil).Return(nil).Once()
+	mockObject.EXPECT().EInverseRemove(o.GetInterfaces(), 0, nil, nil).Return(nil).Once()
 	mockObject.EXPECT().EResource().Return(nil).Once()
 	mockOpposite.EXPECT().IsContainment().Return(true).Once()
 	mockObject.EXPECT().EClass().Return(mockObjectClass).Once()
@@ -518,8 +518,8 @@ func TestReflectiveEObjectImpl_GetReferenceProxyContainment(t *testing.T) {
 	mockResource.EXPECT().GetResourceSet().Return(mockResourceSet).Once()
 	mockResourceSet.EXPECT().GetEObject(mockURI, true).Return(mockResolved).Once()
 	mockObject.EXPECT().EProxyURI().Return(mockURI).Twice()
-	mockObject.EXPECT().EInverseRemove(o, -1, nil).Return(nil).Once()
-	mockResolved.EXPECT().EInverseAdd(o, -1, nil).Return(nil).Once()
+	mockObject.EXPECT().EInverseRemove(o, -1, nil, nil).Return(nil).Once()
+	mockResolved.EXPECT().EInverseAdd(o, -1, nil, nil).Return(nil).Once()
 	mockAdapter.EXPECT().NotifyChanged(mock.MatchedBy(func(notification ENotification) bool {
 		return notification.GetEventType() == RESOLVE
 	})).Once()
@@ -575,8 +575,8 @@ func TestReflectiveEObjectImpl_GetReferenceProxyContainmentBidirectional(t *test
 	mockObjectClass.EXPECT().GetFeatureID(mockOpposite).Return(1).Once()
 	mockResolved.EXPECT().EClass().Return(mockResolvedClass).Once()
 	mockResolvedClass.EXPECT().GetFeatureID(mockOpposite).Return(2).Once()
-	mockObject.EXPECT().EInverseRemove(o, 1, nil).Return(nil).Once()
-	mockResolved.EXPECT().EInverseAdd(o, 2, nil).Return(nil).Once()
+	mockObject.EXPECT().EInverseRemove(o, 1, nil, nil).Return(nil).Once()
+	mockResolved.EXPECT().EInverseAdd(o, 2, nil, nil).Return(nil).Once()
 	mockAdapter.EXPECT().NotifyChanged(mock.MatchedBy(func(notification ENotification) bool {
 		return notification.GetEventType() == RESOLVE
 	})).Once()

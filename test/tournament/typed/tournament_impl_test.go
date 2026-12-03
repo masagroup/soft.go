@@ -78,7 +78,7 @@ func TestTournamentESetFromID(t *testing.T) {
 		// list with a value
 		mockValue := tournament.NewMockGroup(t)
 		l := ecore.NewImmutableEList([]any{mockValue})
-		mockValue.EXPECT().EInverseAdd(o, ecore.EOPPOSITE_FEATURE_BASE-tournament.TOURNAMENT__GROUPS, mock.Anything).Return(nil).Once()
+		mockValue.EXPECT().EInverseAdd(o, ecore.EOPPOSITE_FEATURE_BASE-tournament.TOURNAMENT__GROUPS, nil, mock.Anything).Return(nil).Once()
 
 		// set list with new contents
 		o.ESetFromID(tournament.TOURNAMENT__GROUPS, l)
@@ -91,7 +91,7 @@ func TestTournamentESetFromID(t *testing.T) {
 		// list with a value
 		mockValue := tournament.NewMockMatch(t)
 		l := ecore.NewImmutableEList([]any{mockValue})
-		mockValue.EXPECT().EInverseAdd(o, ecore.EOPPOSITE_FEATURE_BASE-tournament.TOURNAMENT__MATCHES, mock.Anything).Return(nil).Once()
+		mockValue.EXPECT().EInverseAdd(o, ecore.EOPPOSITE_FEATURE_BASE-tournament.TOURNAMENT__MATCHES, nil, mock.Anything).Return(nil).Once()
 
 		// set list with new contents
 		o.ESetFromID(tournament.TOURNAMENT__MATCHES, l)
@@ -104,7 +104,7 @@ func TestTournamentESetFromID(t *testing.T) {
 		// list with a value
 		mockValue := tournament.NewMockTeam(t)
 		l := ecore.NewImmutableEList([]any{mockValue})
-		mockValue.EXPECT().EInverseAdd(o, ecore.EOPPOSITE_FEATURE_BASE-tournament.TOURNAMENT__TEAMS, mock.Anything).Return(nil).Once()
+		mockValue.EXPECT().EInverseAdd(o, ecore.EOPPOSITE_FEATURE_BASE-tournament.TOURNAMENT__TEAMS, nil, mock.Anything).Return(nil).Once()
 
 		// set list with new contents
 		o.ESetFromID(tournament.TOURNAMENT__TEAMS, l)
@@ -160,7 +160,7 @@ func TestTournamentEBasicInverseRemove(t *testing.T) {
 	{
 		// initialize list with a mock object
 		mockObject := tournament.NewMockGroup(t)
-		mockObject.EXPECT().EInverseAdd(o, ecore.EOPPOSITE_FEATURE_BASE-tournament.TOURNAMENT__GROUPS, mock.Anything).Return(nil).Once()
+		mockObject.EXPECT().EInverseAdd(o, ecore.EOPPOSITE_FEATURE_BASE-tournament.TOURNAMENT__GROUPS, nil, mock.Anything).Return(nil).Once()
 
 		l := o.GetGroups()
 		l.Add(mockObject)
@@ -175,7 +175,7 @@ func TestTournamentEBasicInverseRemove(t *testing.T) {
 	{
 		// initialize list with a mock object
 		mockObject := tournament.NewMockMatch(t)
-		mockObject.EXPECT().EInverseAdd(o, ecore.EOPPOSITE_FEATURE_BASE-tournament.TOURNAMENT__MATCHES, mock.Anything).Return(nil).Once()
+		mockObject.EXPECT().EInverseAdd(o, ecore.EOPPOSITE_FEATURE_BASE-tournament.TOURNAMENT__MATCHES, nil, mock.Anything).Return(nil).Once()
 
 		l := o.GetMatches()
 		l.Add(mockObject)
@@ -190,7 +190,7 @@ func TestTournamentEBasicInverseRemove(t *testing.T) {
 	{
 		// initialize list with a mock object
 		mockObject := tournament.NewMockTeam(t)
-		mockObject.EXPECT().EInverseAdd(o, ecore.EOPPOSITE_FEATURE_BASE-tournament.TOURNAMENT__TEAMS, mock.Anything).Return(nil).Once()
+		mockObject.EXPECT().EInverseAdd(o, ecore.EOPPOSITE_FEATURE_BASE-tournament.TOURNAMENT__TEAMS, nil, mock.Anything).Return(nil).Once()
 
 		l := o.GetTeams()
 		l.Add(mockObject)

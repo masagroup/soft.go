@@ -713,11 +713,11 @@ func (list *EStoreList) InverseAdd(object any, notifications ENotificationChain)
 		if list.has(storeListOpposite) {
 			inverseReference := list.feature.(EReference).GetEOpposite()
 			inverseFeatureID := internal.EClass().GetFeatureID(inverseReference)
-			return internal.EInverseAdd(list.owner, inverseFeatureID, notifications)
+			return internal.EInverseAdd(list.owner, inverseFeatureID, nil, notifications)
 		} else {
 			// the ID of the containment in the class of the owner
 			featureID := list.owner.EClass().GetFeatureID(list.feature)
-			return internal.EInverseAdd(list.owner, EOPPOSITE_FEATURE_BASE-featureID, notifications)
+			return internal.EInverseAdd(list.owner, EOPPOSITE_FEATURE_BASE-featureID, nil, notifications)
 		}
 	}
 	return notifications
@@ -729,10 +729,10 @@ func (list *EStoreList) InverseRemove(object any, notifications ENotificationCha
 		if list.has(storeListOpposite) {
 			inverseReference := list.feature.(EReference).GetEOpposite()
 			inverseFeatureID := internal.EClass().GetFeatureID(inverseReference)
-			return internal.EInverseRemove(list.owner, inverseFeatureID, notifications)
+			return internal.EInverseRemove(list.owner, inverseFeatureID, nil, notifications)
 		} else {
 			featureID := list.owner.EClass().GetFeatureID(list.feature)
-			return internal.EInverseRemove(list.owner, EOPPOSITE_FEATURE_BASE-featureID, notifications)
+			return internal.EInverseRemove(list.owner, EOPPOSITE_FEATURE_BASE-featureID, nil, notifications)
 		}
 	}
 	return notifications

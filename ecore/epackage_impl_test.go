@@ -67,18 +67,15 @@ func TestEPackageEFactoryInstanceSet(t *testing.T) {
 
 	// first value
 	mockValue1 := NewMockEFactory(t)
-	mockValue1.EXPECT().EDerivedFeatureID(GetPackage().GetEFactory(), EFACTORY__EPACKAGE).Return(EFACTORY__EPACKAGE).Once()
-	mockValue1.EXPECT().EInverseAdd(o, EFACTORY__EPACKAGE, nil).Return(nil).Once()
+	mockValue1.EXPECT().EInverseAdd(o, EFACTORY__EPACKAGE, GetPackage().GetEFactory(), nil).Return(nil).Once()
 	mockAdapter.EXPECT().NotifyChanged(mock.Anything).Once()
 	o.SetEFactoryInstance(mockValue1)
 	mock.AssertExpectationsForObjects(t, mockAdapter, mockValue1)
 
 	// second value
 	mockValue2 := NewMockEFactory(t)
-	mockValue1.EXPECT().EDerivedFeatureID(GetPackage().GetEFactory(), EFACTORY__EPACKAGE).Return(EFACTORY__EPACKAGE).Once()
-	mockValue1.EXPECT().EInverseRemove(o, EFACTORY__EPACKAGE, nil).Return(nil).Once()
-	mockValue2.EXPECT().EDerivedFeatureID(GetPackage().GetEFactory(), EFACTORY__EPACKAGE).Return(EFACTORY__EPACKAGE).Once()
-	mockValue2.EXPECT().EInverseAdd(o, EFACTORY__EPACKAGE, nil).Return(nil).Once()
+	mockValue1.EXPECT().EInverseRemove(o, EFACTORY__EPACKAGE, GetPackage().GetEFactory(), nil).Return(nil).Once()
+	mockValue2.EXPECT().EInverseAdd(o, EFACTORY__EPACKAGE, GetPackage().GetEFactory(), nil).Return(nil).Once()
 	mockAdapter.EXPECT().NotifyChanged(mock.Anything).Once()
 	o.SetEFactoryInstance(mockValue2)
 	mock.AssertExpectationsForObjects(t, mockAdapter, mockValue1, mockValue2)
@@ -189,8 +186,7 @@ func TestEPackageESetFromID(t *testing.T) {
 		// list with a value
 		mockValue := NewMockEClassifier(t)
 		l := NewImmutableEList([]any{mockValue})
-		mockValue.EXPECT().EDerivedFeatureID(GetPackage().GetEClassifierClass(), ECLASSIFIER__EPACKAGE).Return(ECLASSIFIER__EPACKAGE).Once()
-		mockValue.EXPECT().EInverseAdd(o, ECLASSIFIER__EPACKAGE, mock.Anything).Return(nil).Once()
+		mockValue.EXPECT().EInverseAdd(o, ECLASSIFIER__EPACKAGE, GetPackage().GetEClassifierClass(), mock.Anything).Return(nil).Once()
 
 		// set list with new contents
 		o.ESetFromID(EPACKAGE__ECLASSIFIERS, l)
@@ -201,14 +197,12 @@ func TestEPackageESetFromID(t *testing.T) {
 	}
 	{
 		mockValue := NewMockEFactory(t)
-		mockValue.EXPECT().EDerivedFeatureID(GetPackage().GetEFactory(), EFACTORY__EPACKAGE).Return(EFACTORY__EPACKAGE).Once()
-		mockValue.EXPECT().EInverseAdd(o, EFACTORY__EPACKAGE, nil).Return(nil).Once()
+		mockValue.EXPECT().EInverseAdd(o, EFACTORY__EPACKAGE, GetPackage().GetEFactory(), nil).Return(nil).Once()
 		o.ESetFromID(EPACKAGE__EFACTORY_INSTANCE, mockValue)
 		assert.Equal(t, mockValue, o.EGetFromID(EPACKAGE__EFACTORY_INSTANCE, false))
 		mock.AssertExpectationsForObjects(t, mockValue)
 
-		mockValue.EXPECT().EDerivedFeatureID(GetPackage().GetEFactory(), EFACTORY__EPACKAGE).Return(EFACTORY__EPACKAGE).Once()
-		mockValue.EXPECT().EInverseRemove(o, EFACTORY__EPACKAGE, nil).Return(nil).Once()
+		mockValue.EXPECT().EInverseRemove(o, EFACTORY__EPACKAGE, GetPackage().GetEFactory(), nil).Return(nil).Once()
 		o.ESetFromID(EPACKAGE__EFACTORY_INSTANCE, nil)
 		mock.AssertExpectationsForObjects(t, mockValue)
 		assert.Nil(t, o.EGetFromID(EPACKAGE__EFACTORY_INSTANCE, false))
@@ -218,8 +212,7 @@ func TestEPackageESetFromID(t *testing.T) {
 		// list with a value
 		mockValue := NewMockEPackage(t)
 		l := NewImmutableEList([]any{mockValue})
-		mockValue.EXPECT().EDerivedFeatureID(GetPackage().GetEPackage(), EPACKAGE__ESUPER_PACKAGE).Return(EPACKAGE__ESUPER_PACKAGE).Once()
-		mockValue.EXPECT().EInverseAdd(o, EPACKAGE__ESUPER_PACKAGE, mock.Anything).Return(nil).Once()
+		mockValue.EXPECT().EInverseAdd(o, EPACKAGE__ESUPER_PACKAGE, GetPackage().GetEPackage(), mock.Anything).Return(nil).Once()
 
 		// set list with new contents
 		o.ESetFromID(EPACKAGE__ESUB_PACKAGES, l)
@@ -312,7 +305,7 @@ func TestEPackageEBasicInverseAdd(t *testing.T) {
 		mock.AssertExpectationsForObjects(t, mockObject)
 
 		mockObject2 := NewMockEFactory(t)
-		mockObject.EXPECT().EInverseRemove(o, EOPPOSITE_FEATURE_BASE-EPACKAGE__EFACTORY_INSTANCE, nil).Return(nil).Once()
+		mockObject.EXPECT().EInverseRemove(o, EOPPOSITE_FEATURE_BASE-EPACKAGE__EFACTORY_INSTANCE, nil, nil).Return(nil).Once()
 		o.EBasicInverseAdd(mockObject2, EPACKAGE__EFACTORY_INSTANCE, nil)
 		assert.Equal(t, mockObject2, o.GetEFactoryInstance())
 		mock.AssertExpectationsForObjects(t, mockObject2)
@@ -337,7 +330,7 @@ func TestEPackageEBasicInverseAdd(t *testing.T) {
 		mockOther.EXPECT().EIsProxy().Return(false).Once()
 		mockObject.EXPECT().EResource().Return(nil).Once()
 		mockObject.EXPECT().EClass().Return(GetPackage().GetEPackage()).Once()
-		mockObject.EXPECT().EInverseRemove(o, EPACKAGE__ESUB_PACKAGES, nil).Return(nil).Once()
+		mockObject.EXPECT().EInverseRemove(o, EPACKAGE__ESUB_PACKAGES, nil, nil).Return(nil).Once()
 		o.EBasicInverseAdd(mockOther, EPACKAGE__ESUPER_PACKAGE, nil)
 		assert.Equal(t, mockOther, o.GetESuperPackage())
 		mock.AssertExpectationsForObjects(t, mockObject, mockOther)
@@ -355,8 +348,7 @@ func TestEPackageEBasicInverseRemove(t *testing.T) {
 	{
 		// initialize list with a mock object
 		mockObject := NewMockEClassifier(t)
-		mockObject.EXPECT().EDerivedFeatureID(GetPackage().GetEClassifierClass(), ECLASSIFIER__EPACKAGE).Return(ECLASSIFIER__EPACKAGE).Once()
-		mockObject.EXPECT().EInverseAdd(o, ECLASSIFIER__EPACKAGE, mock.Anything).Return(nil).Once()
+		mockObject.EXPECT().EInverseAdd(o, ECLASSIFIER__EPACKAGE, GetPackage().GetEClassifierClass(), mock.Anything).Return(nil).Once()
 
 		l := o.GetEClassifiers()
 		l.Add(mockObject)
@@ -376,8 +368,7 @@ func TestEPackageEBasicInverseRemove(t *testing.T) {
 	{
 		// initialize list with a mock object
 		mockObject := NewMockEPackage(t)
-		mockObject.EXPECT().EDerivedFeatureID(GetPackage().GetEPackage(), EPACKAGE__ESUPER_PACKAGE).Return(EPACKAGE__ESUPER_PACKAGE).Once()
-		mockObject.EXPECT().EInverseAdd(o, EPACKAGE__ESUPER_PACKAGE, mock.Anything).Return(nil).Once()
+		mockObject.EXPECT().EInverseAdd(o, EPACKAGE__ESUPER_PACKAGE, GetPackage().GetEPackage(), mock.Anything).Return(nil).Once()
 
 		l := o.GetESubPackages()
 		l.Add(mockObject)

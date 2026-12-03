@@ -446,13 +446,13 @@ func (_c *MockEObjectInternal_EInternalResource_Call) Return(_a0 EResource) *Moc
 	return _c
 }
 
-// EInverseAdd provides a mock function with given fields: otherEnd, featureID, notifications
-func (_m *MockEObjectInternal_Prototype_Methods) EInverseAdd(otherEnd EObject, featureID int, notifications ENotificationChain) ENotificationChain {
-	ret := _m.mock.Called(otherEnd, featureID, notifications)
+// EInverseAdd provides a mock function with given fields: otherEnd, featureID, baseClass, notifications
+func (_m *MockEObjectInternal_Prototype_Methods) EInverseAdd(otherEnd EObject, featureID int, baseClass EClass, notifications ENotificationChain) ENotificationChain {
+	ret := _m.mock.Called(otherEnd, featureID, baseClass, notifications)
 
 	var r0 ENotificationChain
-	if rf, ok := ret.Get(0).(func(EObject, int, ENotificationChain) ENotificationChain); ok {
-		r0 = rf(otherEnd, featureID, notifications)
+	if rf, ok := ret.Get(0).(func(EObject, int, EClass, ENotificationChain) ENotificationChain); ok {
+		r0 = rf(otherEnd, featureID, baseClass, notifications)
 	} else {
 		if ret.Get(0) != nil {
 			r0 = ret.Get(0).(ENotificationChain)
@@ -470,14 +470,17 @@ type MockEObjectInternal_EInverseAdd_Call struct {
 // EInverseAdd is a helper method to define mock.On call
 //   - otherEnd EObject
 //   - featureID int
+//   - baseClass EClass
 //   - notifications ENotificationChain
-func (_e *MockEObjectInternal_Expecter_Methods) EInverseAdd(otherEnd any, featureID any, notifications any) *MockEObjectInternal_EInverseAdd_Call {
-	return &MockEObjectInternal_EInverseAdd_Call{Call: _e.mock.On("EInverseAdd", otherEnd, featureID, notifications)}
+func (_e *MockEObjectInternal_Expecter_Methods) EInverseAdd(otherEnd any, featureID any, baseClass any, notifications any) *MockEObjectInternal_EInverseAdd_Call {
+	return &MockEObjectInternal_EInverseAdd_Call{Call: _e.mock.On("EInverseAdd", otherEnd, featureID, baseClass, notifications)}
 }
 
-func (_c *MockEObjectInternal_EInverseAdd_Call) Run(run func(otherEnd EObject, featureID int, notifications ENotificationChain)) *MockEObjectInternal_EInverseAdd_Call {
+func (_c *MockEObjectInternal_EInverseAdd_Call) Run(run func(otherEnd EObject, featureID int, baseClass EClass, notifications ENotificationChain)) *MockEObjectInternal_EInverseAdd_Call {
 	_c.Call.Run(func(args mock.Arguments) {
-		run(args[0].(EObject), args[1].(int), args[2].(ENotificationChain))
+		baseClass, _ := args[2].(EClass)
+		notifications, _ := args[3].(ENotificationChain)
+		run(args[0].(EObject), args[1].(int), baseClass, notifications)
 	})
 	return _c
 }
@@ -487,13 +490,13 @@ func (_c *MockEObjectInternal_EInverseAdd_Call) Return(_a0 ENotificationChain) *
 	return _c
 }
 
-// EInverseRemove provides a mock function with given fields: otherEnd, featureID, notifications
-func (_m *MockEObjectInternal_Prototype_Methods) EInverseRemove(otherEnd EObject, featureID int, notifications ENotificationChain) ENotificationChain {
-	ret := _m.mock.Called(otherEnd, featureID, notifications)
+// EInverseRemove provides a mock function with given fields: otherEnd, featureID, baseClass, notifications
+func (_m *MockEObjectInternal_Prototype_Methods) EInverseRemove(otherEnd EObject, featureID int, baseClass EClass, notifications ENotificationChain) ENotificationChain {
+	ret := _m.mock.Called(otherEnd, featureID, baseClass, notifications)
 
 	var r0 ENotificationChain
-	if rf, ok := ret.Get(0).(func(EObject, int, ENotificationChain) ENotificationChain); ok {
-		r0 = rf(otherEnd, featureID, notifications)
+	if rf, ok := ret.Get(0).(func(EObject, int, EClass, ENotificationChain) ENotificationChain); ok {
+		r0 = rf(otherEnd, featureID, baseClass, notifications)
 	} else {
 		if ret.Get(0) != nil {
 			r0 = ret.Get(0).(ENotificationChain)
@@ -511,14 +514,17 @@ type MockEObjectInternal_EInverseRemove_Call struct {
 // EInverseRemove is a helper method to define mock.On call
 //   - otherEnd EObject
 //   - featureID int
+//   - baseClass EClass
 //   - notifications ENotificationChain
-func (_e *MockEObjectInternal_Expecter_Methods) EInverseRemove(otherEnd any, featureID any, notifications any) *MockEObjectInternal_EInverseRemove_Call {
-	return &MockEObjectInternal_EInverseRemove_Call{Call: _e.mock.On("EInverseRemove", otherEnd, featureID, notifications)}
+func (_e *MockEObjectInternal_Expecter_Methods) EInverseRemove(otherEnd any, featureID any, baseClass any, notifications any) *MockEObjectInternal_EInverseRemove_Call {
+	return &MockEObjectInternal_EInverseRemove_Call{Call: _e.mock.On("EInverseRemove", otherEnd, featureID, baseClass, notifications)}
 }
 
-func (_c *MockEObjectInternal_EInverseRemove_Call) Run(run func(otherEnd EObject, featureID int, notifications ENotificationChain)) *MockEObjectInternal_EInverseRemove_Call {
+func (_c *MockEObjectInternal_EInverseRemove_Call) Run(run func(otherEnd EObject, featureID int, baseClass EClass, notifications ENotificationChain)) *MockEObjectInternal_EInverseRemove_Call {
 	_c.Call.Run(func(args mock.Arguments) {
-		run(args[0].(EObject), args[1].(int), args[2].(ENotificationChain))
+		baseClass, _ := args[2].(EClass)
+		notifications, _ := args[3].(ENotificationChain)
+		run(args[0].(EObject), args[1].(int), baseClass, notifications)
 	})
 	return _c
 }

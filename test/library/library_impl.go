@@ -142,7 +142,7 @@ func (l *libraryImpl) SetParentBranch(newParentBranch Library) {
 			notifications = l.EBasicRemoveFromContainer(notifications)
 		}
 		if newParentBranchInternal, _ := newParentBranch.(ecore.EObjectInternal); newParentBranchInternal != nil {
-			notifications = newParentBranchInternal.EInverseAdd(l.AsEObject(), ecore.OppositeFeatureID(newParentBranchInternal, func() ecore.EClass { return GetPackage().GetLibrary() }, LIBRARY__BRANCHES), notifications)
+			notifications = newParentBranchInternal.EInverseAdd(l.AsEObject(), LIBRARY__BRANCHES, GetPackage().GetLibrary(), notifications)
 		}
 		notifications = l.asBasics().basicSetParentBranch(newParentBranch, notifications)
 		if notifications != nil {
@@ -175,10 +175,10 @@ func (l *libraryImpl) SetProprietary(newProprietary Person) {
 	if newProprietary != l.proprietary {
 		var notifications ecore.ENotificationChain
 		if oldProprietaryInternal, _ := l.proprietary.(ecore.EObjectInternal); oldProprietaryInternal != nil {
-			notifications = oldProprietaryInternal.EInverseRemove(l.AsEObject(), ecore.EOPPOSITE_FEATURE_BASE-LIBRARY__PROPRIETARY, notifications)
+			notifications = oldProprietaryInternal.EInverseRemove(l.AsEObject(), ecore.EOPPOSITE_FEATURE_BASE-LIBRARY__PROPRIETARY, nil, notifications)
 		}
 		if newProprietaryInternal, _ := newProprietary.(ecore.EObjectInternal); newProprietaryInternal != nil {
-			notifications = newProprietaryInternal.EInverseAdd(l.AsEObject(), ecore.EOPPOSITE_FEATURE_BASE-LIBRARY__PROPRIETARY, notifications)
+			notifications = newProprietaryInternal.EInverseAdd(l.AsEObject(), ecore.EOPPOSITE_FEATURE_BASE-LIBRARY__PROPRIETARY, nil, notifications)
 		}
 		notifications = l.asBasics().basicSetProprietary(newProprietary, notifications)
 		if notifications != nil {

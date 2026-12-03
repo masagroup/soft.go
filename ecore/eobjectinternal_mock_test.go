@@ -121,12 +121,12 @@ func TestMockEObjectInternal_EInverseAdd(t *testing.T) {
 	obj := NewMockEObject(t)
 	n := NewMockENotificationChain(t)
 	m := NewMockRun(t, obj, 1, n)
-	o.EXPECT().EInverseAdd(obj, 1, n).Return(n).Run(func(o EObject, f int, n ENotificationChain) { m.Run(o, f, n) }).Once()
-	o.EXPECT().EInverseAdd(obj, 1, n).Call.Return(func(o EObject, f int, n ENotificationChain) ENotificationChain {
+	o.EXPECT().EInverseAdd(obj, 1, nil, n).Return(n).Run(func(o EObject, f int, c EClass, n ENotificationChain) { m.Run(o, f, n) }).Once()
+	o.EXPECT().EInverseAdd(obj, 1, nil, n).Call.Return(func(o EObject, f int, c EClass, n ENotificationChain) ENotificationChain {
 		return n
 	}).Once()
-	assert.Equal(t, n, o.EInverseAdd(obj, 1, n))
-	assert.Equal(t, n, o.EInverseAdd(obj, 1, n))
+	assert.Equal(t, n, o.EInverseAdd(obj, 1, nil, n))
+	assert.Equal(t, n, o.EInverseAdd(obj, 1, nil, n))
 }
 
 func TestMockEObjectInternal_EInverseRemove(t *testing.T) {
@@ -134,12 +134,12 @@ func TestMockEObjectInternal_EInverseRemove(t *testing.T) {
 	obj := NewMockEObject(t)
 	n := NewMockENotificationChain(t)
 	m := NewMockRun(t, obj, 1, n)
-	o.EXPECT().EInverseRemove(obj, 1, n).Return(n).Run(func(o EObject, f int, n ENotificationChain) { m.Run(o, f, n) }).Once()
-	o.EXPECT().EInverseRemove(obj, 1, n).Call.Return(func(o EObject, f int, n ENotificationChain) ENotificationChain {
+	o.EXPECT().EInverseRemove(obj, 1, nil, n).Return(n).Run(func(o EObject, f int, c EClass, n ENotificationChain) { m.Run(o, f, n) }).Once()
+	o.EXPECT().EInverseRemove(obj, 1, nil, n).Call.Return(func(o EObject, f int, c EClass, n ENotificationChain) ENotificationChain {
 		return n
 	}).Once()
-	assert.Equal(t, n, o.EInverseRemove(obj, 1, n))
-	assert.Equal(t, n, o.EInverseRemove(obj, 1, n))
+	assert.Equal(t, n, o.EInverseRemove(obj, 1, nil, n))
+	assert.Equal(t, n, o.EInverseRemove(obj, 1, nil, n))
 }
 
 func TestMockEObjectInternal_EBasicInverseAdd(t *testing.T) {

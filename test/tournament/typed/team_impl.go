@@ -87,10 +87,10 @@ func (t *teamImpl) SetGroup(newGroup tournament.Group) {
 	if newGroup != t.group {
 		var notifications ecore.ENotificationChain
 		if oldGroupInternal, _ := t.group.(ecore.EObjectInternal); oldGroupInternal != nil {
-			notifications = oldGroupInternal.EInverseRemove(t.AsEObject(), ecore.OppositeFeatureID(oldGroupInternal, func() ecore.EClass { return tournament.GetPackage().GetGroup() }, tournament.GROUP__TEAMS), notifications)
+			notifications = oldGroupInternal.EInverseRemove(t.AsEObject(), tournament.GROUP__TEAMS, tournament.GetPackage().GetGroup(), notifications)
 		}
 		if newGroupInternal, _ := newGroup.(ecore.EObjectInternal); newGroupInternal != nil {
-			notifications = newGroupInternal.EInverseAdd(t.AsEObject(), ecore.OppositeFeatureID(newGroupInternal, func() ecore.EClass { return tournament.GetPackage().GetGroup() }, tournament.GROUP__TEAMS), notifications)
+			notifications = newGroupInternal.EInverseAdd(t.AsEObject(), tournament.GROUP__TEAMS, tournament.GetPackage().GetGroup(), notifications)
 		}
 		notifications = t.asBasics().basicSetGroup(newGroup, notifications)
 		if notifications != nil {
@@ -161,7 +161,7 @@ func (t *teamImpl) EBasicInverseAdd(otherEnd ecore.EObject, featureID int, notif
 		group := t.group
 		if group != nil {
 			groupInternal := group.(ecore.EObjectInternal)
-			msgs = groupInternal.EInverseRemove(t.AsEObject(), ecore.OppositeFeatureID(groupInternal, func() ecore.EClass { return tournament.GetPackage().GetGroup() }, tournament.GROUP__TEAMS), msgs)
+			msgs = groupInternal.EInverseRemove(t.AsEObject(), tournament.GROUP__TEAMS, tournament.GetPackage().GetGroup(), msgs)
 		}
 		return t.asBasics().basicSetGroup(otherEnd.(tournament.Group), msgs)
 	default:

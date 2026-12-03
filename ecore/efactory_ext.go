@@ -11,6 +11,7 @@ package ecore
 
 import (
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -118,9 +119,14 @@ func (eFactory *EFactoryExt) CreateFromString(eDataType EDataType, literalValue 
 		check(err)
 		return int8(value)
 	case "bool", "java.lang.Boolean", "boolean":
-		value, err := strconv.ParseBool(literalValue)
-		check(err)
-		return value
+		// true or false in any case, as EMF booleanValueOf (strconv.ParseBool takes 1, t, T...)
+		switch {
+		case strings.EqualFold(literalValue, "true"):
+			return true
+		case strings.EqualFold(literalValue, "false"):
+			return false
+		}
+		check(errors.New("expecting true or false"))
 	case "string", "java.lang.String":
 		return literalValue
 	case "byte[]", "[]byte":

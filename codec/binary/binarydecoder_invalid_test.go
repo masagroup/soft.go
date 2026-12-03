@@ -109,3 +109,43 @@ func TestBinaryDecoder_InvalidInput(t *testing.T) {
 		})
 	}
 }
+
+// the roots of a resource are not nil, and each one is given once: a nil root was added to the
+// contents, a root given twice was added once (audit G08)
+func TestBinaryDecoder_InvalidRoots(t *testing.T) {
+	for name, test := range map[string]struct {
+		values  []any
+		message string
+	}{
+		"nil root": {
+			[]any{1, -1},
+			"invalid root 0: a resource holds no nil",
+		},
+		"nil root after a root": {
+			concat([]any{2}, firstEcoreObject("EPackage"), []any{0, -1}),
+			"invalid root 1: a resource holds no nil",
+		},
+		"root twice": {
+			concat([]any{2}, firstEcoreObject("EPackage"), []any{0, 0}),
+			"invalid root 1: an object of class 'EPackage' is already a root",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			eResource := ecore.NewEResourceSetImpl().CreateResource(ecore.NewURI("file:///invalid.bin"))
+			NewDecoder(eResource, bytes.NewReader(encodeValues(t, test.values...)), nil).DecodeResource()
+			require.False(t, eResource.GetErrors().Empty(), "no error")
+			assert.Equal(t, test.message, eResource.GetErrors().Get(0).(ecore.EDiagnostic).GetMessage())
+			assert.True(t, eResource.GetContents().Empty())
+		})
+	}
+
+	// a root referenced by a root before it is decoded inside that root, and given by its id in the
+	// roots: the super type of the class is a new object (id 1) of the known class 0, EClass
+	values := concat([]any{2}, firstEcoreObject("EClass"), []any{1, "eSuperTypes", 1, 1, 0, 0, 0, 0, 1})
+	eResource := ecore.NewEResourceSetImpl().CreateResource(ecore.NewURI("file:///valid.bin"))
+	NewDecoder(eResource, bytes.NewReader(encodeValues(t, values...)), nil).DecodeResource()
+	require.True(t, eResource.GetErrors().Empty(), diagnosticError(eResource.GetErrors()))
+	require.Equal(t, 2, eResource.GetContents().Size())
+	eClass := eResource.GetContents().Get(0).(ecore.EClass)
+	assert.Equal(t, eResource.GetContents().Get(1), eClass.GetESuperTypes().Get(0))
+}

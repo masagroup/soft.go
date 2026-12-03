@@ -1224,45 +1224,38 @@ func (o *AbstractEObject) EBasicRemoveFromContainerFeature(notifications ENotifi
 	return notifications
 }
 
-// eStructuralFeature returns the feature of the class of the object named featureName. It panics
-// when there is no such feature.
-func (o *AbstractEObject) eStructuralFeature(featureName string) EStructuralFeature {
-	eFeature := o.AsEObject().EClass().GetEStructuralFeatureFromName(featureName)
-	if eFeature == nil {
-		panic("The feature " + featureName + " is not a valid feature")
-	}
-	return eFeature
-}
-
 // EObjectForFragmentSegment returns the object a segment of a URI fragment designates among the
-// contents of the object: "@feature" or "@feature.index", nil when there is no such object. It
-// panics when the segment does not start with '@' or names no feature of the object.
+// contents of the object: "@feature" or "@feature.index", nil when there is no such object. A
+// segment it cannot interpret (no '@', an unknown feature, an invalid index, a value that is not an
+// object) designates no object: it comes from a document, and a panic left through the getter that
+// resolved a proxy, far from the load (audit A04/D03). EMF throws, and EcoreUtil.resolve ignores it.
 func (o *AbstractEObject) EObjectForFragmentSegment(uriSegment string) EObject {
-
-	lastIndex := len(uriSegment) - 1
-	if lastIndex == -1 || uriSegment[0] != '@' {
-		panic("Expecting @ at index 0 of '" + uriSegment + "'")
+	if len(uriSegment) == 0 || uriSegment[0] != '@' {
+		return nil
 	}
-
-	index := -1
+	eClass := o.AsEObject().EClass()
 	r, _ := utf8.DecodeLastRuneInString(uriSegment)
-	if unicode.IsDigit(r) {
-		if index = strings.LastIndex(uriSegment, "."); index != -1 {
-			pos, _ := strconv.Atoi(uriSegment[index+1:])
-			eFeatureName := uriSegment[1:index]
-			eFeature := o.eStructuralFeature(eFeatureName)
-			list, _ := o.AsEObject().EGetResolve(eFeature, false).(EList)
-			if list != nil && pos < list.Size() {
-				return list.Get(pos).(EObject)
-			}
+	if index := strings.LastIndex(uriSegment, "."); index != -1 && unicode.IsDigit(r) {
+		pos, err := strconv.Atoi(uriSegment[index+1:])
+		if err != nil || pos < 0 {
+			return nil
 		}
+		eFeature := eClass.GetEStructuralFeatureFromName(uriSegment[1:index])
+		if eFeature == nil {
+			return nil
+		}
+		if list, _ := o.AsEObject().EGetResolve(eFeature, false).(EList); list != nil && pos < list.Size() {
+			eObject, _ := list.Get(pos).(EObject)
+			return eObject
+		}
+		return nil
 	}
-	if index == -1 {
-		eFeature := o.eStructuralFeature(uriSegment[1:])
-		eObject, _ := o.AsEObject().EGetResolve(eFeature, false).(EObject)
-		return eObject
+	eFeature := eClass.GetEStructuralFeatureFromName(uriSegment[1:])
+	if eFeature == nil {
+		return nil
 	}
-	return nil
+	eObject, _ := o.AsEObject().EGetResolve(eFeature, false).(EObject)
+	return eObject
 }
 
 // EURIFragmentSegment returns the segment of URI fragment designating object in feature of the

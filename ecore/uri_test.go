@@ -356,3 +356,23 @@ func TestURI_RelativizeEdgeCases(t *testing.T) {
 		assert.Equal(t, test.uri, base.Resolve(NewURI(relative.String())).String(), "%s resolve %s", test.base, relative)
 	}
 }
+
+// An IPv6 host keeps its brackets and is not split at its colons (audit D16).
+func TestURI_IPv6Host(t *testing.T) {
+	uri := NewURI("http://[::1]:8080/p")
+	require.NotNil(t, uri)
+	assert.Equal(t, "[::1]", uri.Host())
+	assert.Equal(t, "8080", uri.Port())
+	assert.Equal(t, "/p", uri.Path())
+	assert.Equal(t, "[::1]:8080", uri.Authority())
+	assert.Equal(t, "http://[::1]:8080/q", uri.Resolve(NewURI("q")).String())
+
+	uri = NewURI("http://user@[fe80::1%25en0]/p")
+	require.NotNil(t, uri)
+	assert.Equal(t, "[fe80::1%25en0]", uri.Host())
+	assert.Equal(t, "", uri.Port())
+	assert.Equal(t, "user", uri.Username())
+
+	built := NewURIFromComponents("http", "", "", "[::1]", "8080", "/p", "", "")
+	assert.Equal(t, "http://[::1]:8080/p", built.String())
+}

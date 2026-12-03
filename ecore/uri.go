@@ -283,7 +283,18 @@ func ParseURI(rawURI string) (*URI, error) {
 				uri.username, uri.password, _ = strings.Cut(authority[:i], ":")
 				authority = authority[i+1:]
 			}
-			uri.host, uri.port, _ = strings.Cut(authority, ":")
+			// the port follows the first ':' after the host; an IPv6 host keeps its brackets
+			hostEnd := 0
+			if strings.HasPrefix(authority, "[") {
+				if i := strings.IndexByte(authority, ']'); i >= 0 {
+					hostEnd = i
+				}
+			}
+			if i := strings.IndexByte(authority[hostEnd:], ':'); i >= 0 {
+				uri.host, uri.port = authority[:hostEnd+i], authority[hostEnd+i+1:]
+			} else {
+				uri.host = authority
+			}
 		}
 		// the path of a hierarchical uri, or the opaque part
 		uri.path = rest

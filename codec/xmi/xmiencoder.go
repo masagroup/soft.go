@@ -44,3 +44,9 @@ func (s *Encoder) SaveNamespaces() {
 	s.AddAttribute(xmlNS+":"+xmiNS, xmiURI)
 	s.Encoder.SaveNamespaces()
 }
+
+// TopObjectsElement is xmi:XMI: a resource with several roots is written in it, as EMF's
+// XMISaveImpl.writeTopObjects
+func (s *Encoder) TopObjectsElement() string {
+	return xmiNS + ":" + xmiTag
+}

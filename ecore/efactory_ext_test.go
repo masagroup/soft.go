@@ -80,6 +80,9 @@ func TestEFactoryExt_CreateFromString_Primitives(t *testing.T) {
 		{"int16", "1", int16(1)},
 		{"int8", "1", int8(1)},
 		{"bool", "true", true},
+		{"bool", "tRuE", true},
+		{"java.lang.Boolean", "FALSE", false},
+		{"boolean", "false", false},
 		{"string", "string", "string"},
 		{"[]byte", "abC", []byte{0xab, 0x0c}},
 		{"byte[]", "", []byte{}},
@@ -183,4 +186,18 @@ func TestEFactoryExt_CreateFromString_InvalidBytes(t *testing.T) {
 	mockEDataType.EXPECT().GetInstanceTypeName().Return("[]byte").Once()
 	mockEDataType.EXPECT().GetName().Return("bytes").Once()
 	assert.Panics(t, func() { f.CreateFromString(mockEDataType, "zz") })
+}
+
+// A boolean is true or false in any case, as EMF: another literal panics, though strconv.ParseBool
+// takes it.
+func TestEFactoryExt_CreateFromString_InvalidBool(t *testing.T) {
+	f := newEFactoryExt()
+	for _, literal := range []string{"", "1", "t", "T", "0", "yes"} {
+		mockEDataType := NewMockEDataType(t)
+		mockEDataType.EXPECT().GetEPackage().Return(nil).Once()
+		mockEDataType.EXPECT().GetEAnnotation("http://net.masagroup/soft/2019/GenGo").Return(nil).Once()
+		mockEDataType.EXPECT().GetInstanceTypeName().Return("bool").Once()
+		mockEDataType.EXPECT().GetName().Return("EBoolean").Once()
+		assert.Panics(t, func() { f.CreateFromString(mockEDataType, literal) }, literal)
+	}
 }

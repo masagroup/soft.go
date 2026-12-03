@@ -475,11 +475,13 @@ func (ecoreFactoryImpl *EcoreFactoryImpl) convertEBigIntegerToString(eDataType E
 }
 
 func (ecoreFactoryImpl *EcoreFactoryImpl) createEBooleanFromString(eDataType EDataType, literalValue string) any {
-	value, err := strconv.ParseBool(literalValue)
-	if err != nil {
-		panic(fmt.Errorf("the value '%v' is not a valid literal of 'EBoolean': %w", literalValue, err))
+	switch {
+	case strings.EqualFold(literalValue, "true"):
+		return true
+	case strings.EqualFold(literalValue, "false"):
+		return false
 	}
-	return value
+	panic(fmt.Errorf("the value '%v' is not a valid literal of 'EBoolean': expecting true or false", literalValue))
 }
 
 func (ecoreFactoryImpl *EcoreFactoryImpl) convertEBooleanToString(eDataType EDataType, instanceValue any) string {
@@ -494,11 +496,13 @@ func (ecoreFactoryImpl *EcoreFactoryImpl) convertEBooleanToString(eDataType EDat
 }
 
 func (ecoreFactoryImpl *EcoreFactoryImpl) createEBooleanObjectFromString(eDataType EDataType, literalValue string) any {
-	value, err := strconv.ParseBool(literalValue)
-	if err != nil {
-		panic(fmt.Errorf("the value '%v' is not a valid literal of 'EBooleanObject': %w", literalValue, err))
+	switch {
+	case strings.EqualFold(literalValue, "true"):
+		return true
+	case strings.EqualFold(literalValue, "false"):
+		return false
 	}
-	return value
+	panic(fmt.Errorf("the value '%v' is not a valid literal of 'EBooleanObject': expecting true or false", literalValue))
 }
 
 func (ecoreFactoryImpl *EcoreFactoryImpl) convertEBooleanObjectToString(eDataType EDataType, instanceValue any) string {

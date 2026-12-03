@@ -37,6 +37,19 @@ type CompactEStoreEObjectImpl struct {
 	// readers do not take a lock. An object without store keeps it unknown until its container
 	// is set, so that a later store is asked, and not given a nil container.
 	container atomic.Pointer[compactContainer]
+	// header is the resource, the adapters, the proxy URI and the deliver flag of the object, nil
+	// for none and deliver. It is never changed, but replaced with a compare-and-swap: they are
+	// read without lock, at each notification, and the packed fields of CompactEObjectImpl, two
+	// words written one after the other, cannot be (audit E01).
+	header atomic.Pointer[compactHeader]
+}
+
+// compactHeader is a header of a CompactEStoreEObjectImpl. It is never changed.
+type compactHeader struct {
+	resource  EResource
+	adapters  EList
+	proxyURI  *URI
+	noDeliver bool
 }
 
 // compactContainer is a container of a CompactEStoreEObjectImpl. It is never changed.
@@ -236,6 +249,89 @@ func (o *CompactEStoreEObjectImpl) CreateList(feature EStructuralFeature, store 
 func (o *CompactEStoreEObjectImpl) CreateMap(feature EStructuralFeature, store EStore) EMap {
 	eClass := feature.GetEType().(EClass)
 	return NewEStoreMap(eClass, o.AsEObject(), feature, store)
+}
+
+// updateHeader replaces the header of the object by the one update returns from a copy of it.
+func (o *CompactEStoreEObjectImpl) updateHeader(update func(h *compactHeader)) {
+	for {
+		current := o.header.Load()
+		next := &compactHeader{}
+		if current != nil {
+			*next = *current
+		}
+		update(next)
+		if *next == (compactHeader{}) {
+			next = nil
+		}
+		if o.header.CompareAndSwap(current, next) {
+			return
+		}
+	}
+}
+
+func (o *CompactEStoreEObjectImpl) EDeliver() bool {
+	h := o.header.Load()
+	return h == nil || !h.noDeliver
+}
+
+func (o *CompactEStoreEObjectImpl) ESetDeliver(deliver bool) {
+	o.updateHeader(func(h *compactHeader) { h.noDeliver = !deliver })
+}
+
+// EAdapters returns the adapters of the object, created by the first call: a list created
+// concurrently by another call wins.
+func (o *CompactEStoreEObjectImpl) EAdapters() EList {
+	if h := o.header.Load(); h != nil && h.adapters != nil {
+		return h.adapters
+	}
+	adapters := newNotifierAdapterList(&o.AbstractENotifier)
+	var result EList
+	o.updateHeader(func(h *compactHeader) {
+		if h.adapters == nil {
+			h.adapters = adapters
+		}
+		result = h.adapters
+	})
+	return result
+}
+
+func (o *CompactEStoreEObjectImpl) EBasicHasAdapters() bool {
+	h := o.header.Load()
+	return h != nil && h.adapters != nil
+}
+
+func (o *CompactEStoreEObjectImpl) EBasicAdapters() EList {
+	if h := o.header.Load(); h != nil {
+		return h.adapters
+	}
+	return nil
+}
+
+func (o *CompactEStoreEObjectImpl) EIsProxy() bool {
+	h := o.header.Load()
+	return h != nil && h.proxyURI != nil
+}
+
+func (o *CompactEStoreEObjectImpl) EProxyURI() *URI {
+	if h := o.header.Load(); h != nil {
+		return h.proxyURI
+	}
+	return nil
+}
+
+func (o *CompactEStoreEObjectImpl) ESetProxyURI(uri *URI) {
+	o.updateHeader(func(h *compactHeader) { h.proxyURI = uri })
+}
+
+func (o *CompactEStoreEObjectImpl) EInternalResource() EResource {
+	if h := o.header.Load(); h != nil {
+		return h.resource
+	}
+	return nil
+}
+
+func (o *CompactEStoreEObjectImpl) ESetInternalResource(resource EResource) {
+	o.updateHeader(func(h *compactHeader) { h.resource = resource })
 }
 
 func (o *CompactEStoreEObjectImpl) ESetInternalContainer(newContainer EObject, newContainerFeatureID int) {

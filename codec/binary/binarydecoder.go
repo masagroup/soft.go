@@ -74,6 +74,8 @@ type Decoder struct {
 	enumLiterals []string
 	depth        int
 	maxDepth     int
+	// whether the objects decoded may be in a containment cycle (see decodeReferencedObject)
+	containmentToCheck bool
 }
 
 func NewDecoder(resource ecore.EResource, r io.Reader, options map[string]any) *Decoder {
@@ -133,6 +135,11 @@ func (d *Decoder) DecodeResource() {
 	if err = checkSuperTypes(d.objects); err != nil {
 		return
 	}
+	if d.containmentToCheck {
+		if err = checkContainment(d.objects); err != nil {
+			return
+		}
+	}
 
 	// add objects to resource
 	d.resource.GetContents().AddAll(ecore.NewImmutableEList(objects))
@@ -146,6 +153,7 @@ func (d *Decoder) DecodeObject() (ecore.EObject, error) {
 		return nil, err
 	}
 	decoded := len(d.objects)
+	d.containmentToCheck = false
 	eObject, err := d.decodeObject()
 	if err != nil {
 		return nil, err
@@ -155,7 +163,47 @@ func (d *Decoder) DecodeObject() (ecore.EObject, error) {
 	if err := checkSuperTypes(d.objects[decoded:]); err != nil {
 		return nil, err
 	}
+	// a containment cycle goes through an object decoded now: the containers of the others are
+	// changed only by the objects decoded now
+	if d.containmentToCheck {
+		if err := checkContainment(d.objects[decoded:]); err != nil {
+			return nil, err
+		}
+	}
 	return eObject, nil
+}
+
+// checkContainment returns an error if an object among objects is in a containment cycle, or
+// leads to one: contained in itself or in one of its descendants. The input may set any object in
+// a containment or a container feature, and the walks of a model (its contents, its resource) do
+// not end on a cycle. The containers are read without resolving their proxies, and each object is
+// visited once.
+func checkContainment(objects []ecore.EObject) error {
+	const (
+		visiting = 1 // a container of the object being visited
+		visited  = 2
+	)
+	states := map[ecore.EObject]int{}
+	var path []ecore.EObject
+	for _, eObject := range objects {
+		path = path[:0]
+		for current := eObject; current != nil && states[current] == 0; {
+			states[current] = visiting
+			path = append(path, current)
+			internal, isInternal := current.(ecore.EObjectInternal)
+			if !isInternal {
+				break
+			}
+			current = internal.EInternalContainer()
+			if current != nil && states[current] == visiting {
+				return fmt.Errorf("invalid containment: an object of class '%s' is contained in itself or in one of its descendants", current.EClass().GetName())
+			}
+		}
+		for _, visitedObject := range path {
+			states[visitedObject] = visited
+		}
+	}
+	return nil
 }
 
 // checkSuperTypes returns an error if the super types of a class among objects lead to a cycle: a
@@ -474,14 +522,38 @@ func (d *Decoder) decodeObject() (ecore.EObject, error) {
 	}
 }
 
-func (d *Decoder) decodeObjects(list ecore.EList) error {
+// decodeReferencedObject decodes an object set in a reference of the given kind, and notes when it
+// may close a containment cycle (see checkContainment): an object decoded before which is set in a
+// containment feature, or any object set in a container feature. When an object is contained only
+// as a new one, decoded inside its container, its container is decoded before it and no cycle is
+// possible.
+func (d *Decoder) decodeReferencedObject(kind binaryFeatureKind) (ecore.EObject, error) {
+	decoded := len(d.objects)
+	eObject, err := d.decodeObject()
+	if err != nil {
+		return nil, err
+	}
+	if eObject != nil {
+		switch kind {
+		case bfkObjectContainer, bfkObjectContainerProxy:
+			d.containmentToCheck = true
+		case bfkObjectContainment, bfkObjectContainmentProxy, bfkObjectContainmentList, bfkObjectContainmentListProxy:
+			if len(d.objects) == decoded {
+				d.containmentToCheck = true
+			}
+		}
+	}
+	return eObject, nil
+}
+
+func (d *Decoder) decodeObjects(list ecore.EList, kind binaryFeatureKind) error {
 	size, err := d.decodeSize()
 	if err != nil {
 		return err
 	}
 	objects := make([]any, 0, d.preallocation(size))
 	for i := 0; i < size; i++ {
-		object, err := d.decodeObject()
+		object, err := d.decodeReferencedObject(kind)
 		if err != nil {
 			return err
 		}
@@ -545,7 +617,7 @@ func (d *Decoder) decodeFeatureValue(eObject ecore.EObjectInternal, featureData 
 	case bfkObjectContainment:
 		fallthrough
 	case bfkObjectContainmentProxy:
-		decoded, err := d.decodeObject()
+		decoded, err := d.decodeReferencedObject(featureData.featureKind)
 		if err != nil {
 			return err
 		}
@@ -558,7 +630,7 @@ func (d *Decoder) decodeFeatureValue(eObject ecore.EObjectInternal, featureData 
 		fallthrough
 	case bfkObjectContainmentListProxy:
 		l := eObject.EGetFromID(featureData.featureID, false).(ecore.EList)
-		return d.decodeObjects(l)
+		return d.decodeObjects(l, featureData.featureKind)
 	case bfkData:
 		decoded, err := d.decodeString()
 		if err != nil {

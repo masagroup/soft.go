@@ -243,9 +243,6 @@ func newURIFromComponents(hasAuthority bool, scheme string, username string, pas
 	return uri
 }
 
-// NewURI returns the uri of the text rawURI, nil if it does not parse (see ParseURI). A file path
-// is not a uri text, a Windows one in particular ("C:/dir/f.xml" has the scheme "c"): CreateFileURI
-// makes its uri.
 func NewURI(rawURI string) *URI {
 	uri, _ := ParseURI(rawURI)
 	return uri
@@ -905,13 +902,6 @@ func CreateFileURI(path string) *URI {
 	} else {
 		isAbsolute := filepath.IsAbs(p)
 		builder := NewURIBuilder(nil)
-		// a UNC path "//server/share/file" is the uri "file://server/share/file": the server is its
-		// host, as its text parses (audit D12)
-		if isAbsolute && len(p) > 2 && strings.HasPrefix(p, "//") && p[2] != '/' {
-			server, rest, _ := strings.Cut(p[2:], "/")
-			builder.SetHost(server)
-			p = "/" + rest
-		}
 		builder.SetPath(escapeFilePath(p, !isAbsolute && p[0] != '/'))
 		if isAbsolute {
 			builder.SetScheme("file")

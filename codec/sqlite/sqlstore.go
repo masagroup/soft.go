@@ -525,9 +525,13 @@ func NewStore(
 		inMemoryDatabase, _ = options[OPTION_IN_MEMORY_DATABASE].(bool)
 	}
 	if inMemoryDatabase {
-		// memory database shared by the connections of the pool and the writer
-		name := filepath.Base(databasePath)
-		dbPath := fmt.Sprintf("file:%s?mode=memory&cache=shared", name)
+		// memory database shared by the connections of the pool and the writer, and by them only:
+		// named after the base name of the file, two stores of model.sqlite files in other
+		// directories used one database (audit I01)
+		dbPath, err := sqlMemoryDB(filepath.Base(databasePath))
+		if err != nil {
+			return nil, err
+		}
 		return newSQLStore(
 			func() (*sqlitex.Pool, error) {
 				connSrc, err := sqlite.OpenConn(databasePath)

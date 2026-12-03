@@ -11,8 +11,6 @@ package ecore
 
 import (
 	"iter"
-	"maps"
-	"slices"
 	"strings"
 )
 
@@ -223,12 +221,13 @@ type usage struct {
 }
 
 // findUsages returns the usages of lookups by the cross references of the objects of root: an
-// object and its contents, or the contents of a resource or a resource set.
-func findUsages(root ENotifier, lookups []EObject) map[EObject][]usage {
+// object and its contents, or the contents of a resource or a resource set. lookups is a set: a
+// deletion looks up every deleted object for each cross reference (audit B06).
+func findUsages(root ENotifier, lookups map[EObject]struct{}) map[EObject][]usage {
 	usages := make(map[EObject][]usage)
 	find := func(eObject EObject) {
 		for crossReference, referencedObject := range crossReferencesInObject(eObject, true) {
-			if slices.Contains(lookups, referencedObject) {
+			if _, isLookup := lookups[referencedObject]; isLookup {
 				usages[referencedObject] = append(
 					usages[referencedObject],
 					usage{object: eObject, feature: crossReference},
@@ -279,13 +278,13 @@ func Delete(eObject EObject) {
 	resource := rootEObject.EResource()
 	var usages map[EObject][]usage
 	if resource == nil {
-		usages = findUsages(rootEObject, []EObject{eObject})
+		usages = findUsages(rootEObject, map[EObject]struct{}{eObject: {}})
 	} else {
 		resourceSet := resource.GetResourceSet()
 		if resourceSet == nil {
-			usages = findUsages(resource, []EObject{eObject})
+			usages = findUsages(resource, map[EObject]struct{}{eObject: {}})
 		} else {
-			usages = findUsages(resourceSet, []EObject{eObject})
+			usages = findUsages(resourceSet, map[EObject]struct{}{eObject: {}})
 		}
 	}
 	// remove the object to be deleted from any referencing features
@@ -329,17 +328,16 @@ func DeleteRecursive(eObject EObject, recursive bool) {
 				objectSet[childEObject] = struct{}{}
 			}
 		}
-		objects := slices.Collect(maps.Keys(objectSet))
 		// compute the usages of the objects to be deleted
 		var usages map[EObject][]usage
 		if resource == nil {
-			usages = findUsages(rootEObject, objects)
+			usages = findUsages(rootEObject, objectSet)
 		} else {
 			resourceSet := resource.GetResourceSet()
 			if resourceSet == nil {
-				usages = findUsages(resource, objects)
+				usages = findUsages(resource, objectSet)
 			} else {
-				usages = findUsages(resourceSet, objects)
+				usages = findUsages(resourceSet, objectSet)
 			}
 		}
 		// remove the objects to be deleted from any referencing features

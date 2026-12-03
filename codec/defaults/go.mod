@@ -3,10 +3,10 @@ module github.com/masagroup/soft.go/codec/defaults
 go 1.27.0
 
 require (
-	github.com/masagroup/soft.go/codec/binary v1.0.5
-	github.com/masagroup/soft.go/codec/sqlite v1.0.4
+	github.com/masagroup/soft.go/codec/binary v1.0.6
+	github.com/masagroup/soft.go/codec/sqlite v1.0.5
 	github.com/masagroup/soft.go/codec/xmi v1.1.3
-	github.com/masagroup/soft.go/codec/xml v1.2.3
+	github.com/masagroup/soft.go/codec/xml v1.2.4
 )
 
 require (

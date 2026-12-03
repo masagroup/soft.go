@@ -87,7 +87,9 @@ func newSqlManyQueries(table *sqlTable) *sqlManyQueries {
 	tableName := sqlEscapeIdentifier(table.name)
 	keyName := table.keyName()
 	valueName := sqlEscapeIdentifier(table.columns[len(table.columns)-1].columnName)
-	// the rowid of the element at the list index given as parameter
+	// the rowid of the element at the list index given as parameter. OFFSET walks the (key, idx)
+	// index up to it: Get, Set, Remove and Move at an index cost O(index), and a store list
+	// with a cache avoids these reads; an append does not read it (see getAddIdx)
 	rowAtIndex := "(SELECT rowid FROM " + tableName + " WHERE " + keyName + "=? ORDER BY " + keyName + " ASC, idx ASC LIMIT 1 OFFSET ?)"
 	return &sqlManyQueries{
 		table:            table,
@@ -476,15 +478,19 @@ type Store struct {
 	txOpen              bool
 	txStart             time.Time
 	txOperations        int
-	mutexWriter         sync.Mutex // guards the fields below
-	queue               []*operation
-	busy                bool                         // the writer is executing an operation
-	closed              bool                         // no operation is accepted anymore
-	dirty               map[ecore.EObject]struct{}   // objects of the pending operations and of the open transaction
-	dirtyGlobal         bool                         // the pending operations or the open transaction touch the roots or arbitrary tables
-	pending             map[objectFeature]*operation // last pending Set or UnSet by object and feature
-	errs                []error                      // errors of the operations since the last flush
-	failure             error                        // a transaction was lost : no operation is accepted anymore
+	// the lists the writer appended to, read and written by the writer only (see getAddIdx)
+	listEnds map[listKey]listEnd
+	// the data_version of the writer connection when listEnds was last checked (see begin)
+	dataVersion int64
+	mutexWriter sync.Mutex // guards the fields below
+	queue       []*operation
+	busy        bool                         // the writer is executing an operation
+	closed      bool                         // no operation is accepted anymore
+	dirty       map[ecore.EObject]struct{}   // objects of the pending operations and of the open transaction
+	dirtyGlobal bool                         // the pending operations or the open transaction touch the roots or arbitrary tables
+	pending     map[objectFeature]*operation // last pending Set or UnSet by object and feature
+	errs        []error                      // errors of the operations since the last flush
+	failure     error                        // a transaction was lost : no operation is accepted anymore
 }
 
 // ErrStoreFailed is the error of the operations of a store that lost a transaction (the
@@ -1379,6 +1385,8 @@ func (s *Store) executeOperation(op *operation) {
 	if op.err != nil {
 		s.loggerOperations.Error("error", zap.Object("operation", &operationMarshaler{op: op}), zap.Error(op.err))
 		s.addError(op.err)
+		// the operation may have written part of a list
+		s.forgetListEnds()
 		// reset the statements left stepped by a panic
 		s.writerConn.SetInterrupt(nil)
 		if len(encoded.registered) > 0 && !s.writerConn.AutocommitEnabled() {
@@ -1415,6 +1423,7 @@ func (s *Store) begin() error {
 		s.loggerOperations.Error("begin", zap.Error(err))
 		return err
 	}
+	s.checkListEnds()
 	s.mutexWriter.Lock()
 	s.txOpen = true
 	s.txStart = time.Now()
@@ -1432,6 +1441,7 @@ func (s *Store) commit() {
 	if err := sqlitex.ExecuteTransient(s.writerConn, "COMMIT;", nil); err != nil {
 		s.loggerOperations.Error("commit", zap.Error(err))
 		s.addError(err)
+		s.forgetListEnds()
 		if !s.writerConn.AutocommitEnabled() {
 			_ = sqlitex.ExecuteTransient(s.writerConn, "ROLLBACK;", nil)
 		}
@@ -1671,6 +1681,7 @@ func (s *Store) doUnSet(object ecore.EObject, feature ecore.EStructuralFeature) 
 	} else if featureTable := featureData.schema.table; featureTable != nil {
 		query = s.getManyQueries(featureTable).getClearQuery()
 		args = []any{sqlObjectID}
+		s.forgetListEnd(featureTable, sqlObjectID)
 	}
 	if err := s.executeQuery(query, &sqlitex.ExecOptions{Args: args}); err != nil {
 		return nil, err
@@ -2069,6 +2080,7 @@ func (s *Store) forgetEncoded(encoded *sqlEncodedObjects) error {
 // deleteObjectRows deletes the rows of the object of id: its row of the objects table, the rows of
 // the tables of the classes of its hierarchy, and the rows of its lists.
 func (s *Store) deleteObjectRows(object ecore.EObject, id int64) error {
+	s.forgetListEnds()
 	deleteRows := func(table *sqlTable) error {
 		return s.executeQuery("DELETE FROM "+sqlEscapeIdentifier(table.name)+" WHERE "+table.keyName()+"=?", &sqlitex.ExecOptions{Args: []any{id}})
 	}
@@ -2107,6 +2119,8 @@ func (s *Store) UnRegister(object ecore.EObject, withContents bool) *promise.Pro
 		objects = slices.Collect(postOrderIterator(object))
 	}
 	op := newOperation("UnRegister", operationWrite, object, nil, -1, nil, func() (any, error) {
+		// their ids may be given to other objects
+		s.forgetListEnds()
 		// detached first, while their ids read their values from the store
 		for _, object := range objects {
 			s.detach(object)
@@ -2145,7 +2159,7 @@ func (s *Store) Add(object ecore.EObject, feature ecore.EStructuralFeature, inde
 		}))
 }
 
-func (s *Store) doAdd(object ecore.EObject, feature ecore.EStructuralFeature, index int, value any) (any, error) {
+func (s *Store) doAdd(object ecore.EObject, feature ecore.EStructuralFeature, index int, value any) (_ any, err error) {
 	sqlObjectID, err := s.encodeSQLID(object, -1, -1)
 	if err != nil {
 		return nil, err
@@ -2158,10 +2172,16 @@ func (s *Store) doAdd(object ecore.EObject, feature ecore.EStructuralFeature, in
 	if err != nil {
 		return nil, err
 	}
-	idx, _, err := s.getInsertIdx(featureTable, sqlObjectID, index, 1)
+	idx, _, err := s.getAddIdx(featureTable, sqlObjectID, index, 1)
 	if err != nil {
 		return nil, err
 	}
+	// the end of the list is not the one getAddIdx recorded
+	defer func() {
+		if err != nil {
+			s.forgetListEnd(featureTable, sqlObjectID)
+		}
+	}()
 	encoded, err := s.encodeFeatureValue(sqlObjectID, featureData, value)
 	if err != nil {
 		return nil, err
@@ -2182,7 +2202,7 @@ func (s *Store) AddAll(object ecore.EObject, feature ecore.EStructuralFeature, i
 		}))
 }
 
-func (s *Store) doAddAll(object ecore.EObject, feature ecore.EStructuralFeature, index int, c ecore.Collection) (any, error) {
+func (s *Store) doAddAll(object ecore.EObject, feature ecore.EStructuralFeature, index int, c ecore.Collection) (_ any, err error) {
 	sqlObjectID, err := s.encodeSQLID(object, -1, -1)
 	if err != nil {
 		return nil, err
@@ -2195,10 +2215,16 @@ func (s *Store) doAddAll(object ecore.EObject, feature ecore.EStructuralFeature,
 	if err != nil {
 		return nil, err
 	}
-	idx, inc, err := s.getInsertIdx(featureTable, sqlObjectID, index, c.Size())
+	idx, inc, err := s.getAddIdx(featureTable, sqlObjectID, index, c.Size())
 	if err != nil {
 		return nil, err
 	}
+	// the end of the list is not the one getAddIdx recorded
+	defer func() {
+		if err != nil {
+			s.forgetListEnd(featureTable, sqlObjectID)
+		}
+	}()
 	// encode each value
 	query := s.getManyQueries(featureTable).getInsertQuery()
 	for it := c.Iterator(); it.HasNext(); {
@@ -2218,28 +2244,91 @@ func (s *Store) doAddAll(object ecore.EObject, feature ecore.EStructuralFeature,
 	return nil, nil
 }
 
-// compute insert idx of element in the list whose index is index. nb is the number of elements to be inserted
-// return idx, increment (for each inserted element) and error if any
-func (s *Store) getInsertIdx(table *sqlTable, sqlID int64, index int, nb int) (float64, float64, error) {
-	idx, increment, separate, err := s.computeInsertIdx(table, sqlID, index, nb)
-	if err != nil || separate {
-		return idx, increment, err
+// listKey is a list of the store: the table of its feature and the id of its object.
+type listKey struct {
+	table *sqlTable
+	sqlID int64
+}
+
+// listEnd is the size of a list and the idx of its last element, 0 for an empty list.
+type listEnd struct {
+	size    int
+	lastIdx float64
+}
+
+// getAddIdx returns the idx of nb elements added at index and their increment, as getInsertIdx.
+// Reading the idx of the neighbors of index walks the list up to index (LIMIT / OFFSET), so n
+// elements appended one by one, as EStoreList.PerformAdd does, cost O(n^2) (audit I07): the writer
+// keeps the size and the last idx of the lists it appended to in the open transaction, and gives
+// the next idx of an append without query. Every other write of a list forgets it (forgetListEnd,
+// forgetListEnds), and so does a write of another connection (checkListEnds).
+func (s *Store) getAddIdx(table *sqlTable, sqlID int64, index int, nb int) (float64, float64, error) {
+	key := listKey{table: table, sqlID: sqlID}
+	if end, known := s.listEnds[key]; known && s.txOpen && index == end.size {
+		idx := end.lastIdx + 1
+		s.listEnds[key] = listEnd{size: index + nb, lastIdx: idx + float64(nb-1)}
+		return idx, 1, nil
 	}
-	// the gap between the neighbors is too small for distinct idx : renumber the list, its idx
-	// are then 1 apart
-	if err := s.executeQuery(s.getManyQueries(table).getRenumberQuery(), &sqlitex.ExecOptions{Args: []any{sqlID}}); err != nil {
-		return 0.0, 0.0, err
-	}
-	idx, increment, separate, err = s.computeInsertIdx(table, sqlID, index, nb)
-	if err == nil && !separate {
-		err = fmt.Errorf("unable to compute distinct idx in table %v for object %v at %v", table.name, sqlID, index)
+	delete(s.listEnds, key)
+	idx, increment, atEnd, err := s.getInsertIdx(table, sqlID, index, nb)
+	if err == nil && atEnd && s.txOpen {
+		if s.listEnds == nil {
+			s.listEnds = map[listKey]listEnd{}
+		}
+		s.listEnds[key] = listEnd{size: index + nb, lastIdx: idx + increment*float64(nb-1)}
 	}
 	return idx, increment, err
 }
 
-// computeInsertIdx computes the idx of nb elements inserted at index and their increment, and
-// whether these idx are distinct from each other and from the idx of their neighbors
-func (s *Store) computeInsertIdx(table *sqlTable, sqlID int64, index int, nb int) (float64, float64, bool, error) {
+// forgetListEnd forgets the end of the list of table and sqlID: it is written.
+func (s *Store) forgetListEnd(table *sqlTable, sqlID int64) {
+	delete(s.listEnds, listKey{table: table, sqlID: sqlID})
+}
+
+// forgetListEnds forgets the end of all the lists.
+func (s *Store) forgetListEnds() {
+	clear(s.listEnds)
+}
+
+// checkListEnds forgets the end of all the lists when another connection wrote the database since
+// the last check: called at the beginning of each transaction of the writer, which no other
+// connection writes then.
+func (s *Store) checkListEnds() {
+	var dataVersion int64
+	if err := sqlitex.ExecuteTransient(s.writerConn, "PRAGMA data_version;", &sqlitex.ExecOptions{
+		ResultFunc: func(stmt *sqlite.Stmt) error {
+			dataVersion = stmt.ColumnInt64(0)
+			return nil
+		}}); err != nil || dataVersion != s.dataVersion {
+		s.forgetListEnds()
+	}
+	s.dataVersion = dataVersion
+}
+
+// compute insert idx of element in the list whose index is index. nb is the number of elements to be inserted
+// return idx, increment (for each inserted element), whether index is the end of the list, and
+// error if any
+func (s *Store) getInsertIdx(table *sqlTable, sqlID int64, index int, nb int) (float64, float64, bool, error) {
+	idx, increment, separate, atEnd, err := s.computeInsertIdx(table, sqlID, index, nb)
+	if err != nil || separate {
+		return idx, increment, atEnd, err
+	}
+	// the gap between the neighbors is too small for distinct idx : renumber the list, its idx
+	// are then 1 apart
+	if err := s.executeQuery(s.getManyQueries(table).getRenumberQuery(), &sqlitex.ExecOptions{Args: []any{sqlID}}); err != nil {
+		return 0.0, 0.0, false, err
+	}
+	idx, increment, separate, atEnd, err = s.computeInsertIdx(table, sqlID, index, nb)
+	if err == nil && !separate {
+		err = fmt.Errorf("unable to compute distinct idx in table %v for object %v at %v", table.name, sqlID, index)
+	}
+	return idx, increment, atEnd, err
+}
+
+// computeInsertIdx computes the idx of nb elements inserted at index and their increment,
+// whether these idx are distinct from each other and from the idx of their neighbors, and whether
+// index is the end of the list
+func (s *Store) computeInsertIdx(table *sqlTable, sqlID int64, index int, nb int) (float64, float64, bool, bool, error) {
 	// idx of the elements at index-1 and index, if any
 	var neighbors []float64
 	limit, offset := 2, index-1
@@ -2254,7 +2343,7 @@ func (s *Store) computeInsertIdx(table *sqlTable, sqlID int64, index int, nb int
 				neighbors = append(neighbors, stmt.ColumnFloat(0))
 				return nil
 			}}); err != nil {
-		return 0.0, 0.0, false, err
+		return 0.0, 0.0, false, false, err
 	}
 	// the nb elements are spread evenly between the idx of their neighbors
 	// (0 before the first element, the previous idx + 1 after the last)
@@ -2262,22 +2351,22 @@ func (s *Store) computeInsertIdx(table *sqlTable, sqlID int64, index int, nb int
 	switch {
 	case index == 0 && len(neighbors) == 0:
 		// empty list
-		return 1.0, 1.0, true, nil
+		return 1.0, 1.0, true, true, nil
 	case index == 0:
 		// before the first element
 		increment := neighbors[0] / (float64(nb) + 1)
-		return increment, increment, increment > 0 && last(increment, increment) < neighbors[0], nil
+		return increment, increment, increment > 0 && last(increment, increment) < neighbors[0], false, nil
 	case len(neighbors) == 0:
-		return 0, 0, false, fmt.Errorf("invalid index in table %v for object %v : %v not in list bounds", table.name, sqlID, index)
+		return 0, 0, false, false, fmt.Errorf("invalid index in table %v for object %v : %v not in list bounds", table.name, sqlID, index)
 	case len(neighbors) == 1:
 		// after the last element
 		idx := neighbors[0] + 1
-		return idx, 1, idx > neighbors[0], nil
+		return idx, 1, idx > neighbors[0], true, nil
 	default:
 		// between two elements
 		increment := (neighbors[1] - neighbors[0]) / (float64(nb) + 1)
 		idx := neighbors[0] + increment
-		return idx, increment, idx > neighbors[0] && last(idx, increment) < neighbors[1], nil
+		return idx, increment, idx > neighbors[0] && last(idx, increment) < neighbors[1], false, nil
 	}
 }
 
@@ -2310,6 +2399,7 @@ func (s *Store) doRemove(object ecore.EObject, feature ecore.EStructuralFeature,
 		return nil, err
 	}
 
+	s.forgetListEnd(featureTable, sqlObjectID)
 	var value any
 	if err := s.executeQuery(
 		s.getManyQueries(featureTable).getRemoveQuery(),
@@ -2366,7 +2456,8 @@ func (s *Store) doMove(object ecore.EObject, feature ecore.EStructuralFeature, s
 	if targetIndex > sourceIndex {
 		targetIndex++
 	}
-	idx, _, err := s.getInsertIdx(featureTable, sqlObjectID, targetIndex, 1)
+	s.forgetListEnd(featureTable, sqlObjectID)
+	idx, _, _, err := s.getInsertIdx(featureTable, sqlObjectID, targetIndex, 1)
 	if err != nil {
 		return nil, err
 	}
@@ -2411,6 +2502,7 @@ func (s *Store) doClear(object ecore.EObject, feature ecore.EStructuralFeature) 
 		return nil, err
 	}
 
+	s.forgetListEnd(featureTable, sqlObjectID)
 	if err := s.executeQuery(
 		s.getManyQueries(featureTable).getClearQuery(),
 		&sqlitex.ExecOptions{Args: []any{sqlObjectID}},
@@ -2643,6 +2735,10 @@ func (s *Store) ExecuteQuery(ctx context.Context, query string, opts *sqlitex.Ex
 		operationType = operationWrite
 	}
 	_, err := s.execute(newOperation("ExecuteQuery", operationType, nil, nil, -1, nil, func() (any, error) {
+		if operationType == operationWrite {
+			// executed by the writer: it may change any list
+			s.forgetListEnds()
+		}
 		return nil, s.executeQuery(query, opts)
 	}, withContext(ctx), withWait()))
 	return err

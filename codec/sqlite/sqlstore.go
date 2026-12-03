@@ -946,6 +946,9 @@ const (
 	defaultCommitMaxDuration = time.Second
 	// maxOperationErrors is the number of errors kept for the next Flush
 	maxOperationErrors = 100
+	// maxOperationTimeouts is the number of operation timeouts an operation waits for a writer
+	// that does not wait for a lock
+	maxOperationTimeouts = 10
 )
 
 // WaitOperations waits for all the pending operations to be executed and committed.
@@ -1067,7 +1070,11 @@ func (s *Store) pendingOperation(object ecore.EObject, feature ecore.EStructural
 	return nil
 }
 
-// await waits for an enqueued operation to be executed
+// await waits for an enqueued operation to be executed. It gives up when the writer has waited
+// for the lock of an object for the operation timeout: the caller may hold it (a store list read
+// while the writer encodes its owner), and it releases it. A writer only busy or behind is waited
+// for, up to maxOperationTimeouts times the timeout: an operation giving up returns no value,
+// which its caller takes for the content of the store (audit I03).
 func (s *Store) await(op *operation) (any, error) {
 	if op.done == nil {
 		return nil, fmt.Errorf("operation %s was not created withWait", op.cmd)
@@ -1076,21 +1083,39 @@ func (s *Store) await(op *operation) (any, error) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
+	start := time.Now()
 	timer := time.NewTimer(s.timeoutOperation)
 	defer timer.Stop()
-	select {
-	case <-op.done:
-		return op.result, op.err
-	case <-ctx.Done():
-		return nil, ctx.Err()
-	case <-timer.C:
-		// the caller may hold a lock the writer needs (a store list read while the writer
-		// encodes its owner) : it stops waiting and releases it. A read not executed yet is
-		// skipped, a write is executed anyway
-		op.abandoned.Store(true)
-		s.loggerOperations.Error("timeout", zap.Int64("goid", goid.Get()), zap.Object("operation", &operationMarshaler{op: op}), zap.Duration("timeout", s.timeoutOperation))
-		return nil, ErrStoreOperationTimeout
+	for {
+		select {
+		case <-op.done:
+			return op.result, op.err
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-timer.C:
+		}
+		next := s.timeoutOperation
+		if lockWaitStart := s.lockWaitStart.Load(); lockWaitStart != 0 {
+			lockWait := time.Since(time.Unix(0, lockWaitStart))
+			if lockWait >= s.timeoutOperation {
+				return s.abandon(op, "the writer waits for the lock of an object")
+			}
+			next = s.timeoutOperation - lockWait
+		}
+		if time.Since(start) >= maxOperationTimeouts*s.timeoutOperation {
+			return s.abandon(op, "the writer is busy")
+		}
+		timer.Reset(next)
 	}
+}
+
+// abandon stops waiting for op: a read not executed yet is skipped, a write is executed anyway.
+// The next Flush reports it.
+func (s *Store) abandon(op *operation, reason string) (any, error) {
+	op.abandoned.Store(true)
+	s.loggerOperations.Error("timeout", zap.Int64("goid", goid.Get()), zap.Object("operation", &operationMarshaler{op: op}), zap.Duration("timeout", s.timeoutOperation), zap.String("reason", reason))
+	s.addError(fmt.Errorf("%w: %s: %s", ErrStoreOperationTimeout, op.cmd, reason))
+	return nil, ErrStoreOperationTimeout
 }
 
 // canReadConcurrently is true when a read doesn't depend on a pending or uncommitted

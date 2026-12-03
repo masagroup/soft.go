@@ -202,6 +202,10 @@ type sqlEncoder struct {
 	sqlLockManager   *sqlEncoderLockManager
 	encoderLogger    *zap.Logger
 	deferred         *sqlDeferredReferences
+	// lockWaitStart is the time, in Unix nanoseconds, since which the encoder waits for the lock of
+	// an object, 0 while it does not: the operations of a store waiting for its writer give up
+	// only when it waits for a lock that they may hold (audit I03)
+	lockWaitStart atomic.Int64
 }
 
 // sqlDeferredTarget is the encoded value of a reference to an object of the encoded resource not
@@ -431,7 +435,9 @@ func (e *sqlEncoder) encodeObject(eObject ecore.EObject, sqlContainerID int64, c
 		// the object is only read meanwhile, and registered as locked
 		lockProvider, locked := eObject.(ecore.ELockProvider)
 		if locked {
+			e.lockWaitStart.Store(time.Now().UnixNano())
 			lockProvider.Lock()
+			e.lockWaitStart.Store(0)
 			defer lockProvider.Unlock()
 		}
 

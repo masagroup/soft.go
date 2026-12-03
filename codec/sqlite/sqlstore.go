@@ -271,8 +271,9 @@ func (r *sqlStoreIDManagerImpl) GetObjectID(o ecore.EObject) (id int64, b bool) 
 	if sqlObject, _ := o.(Object); sqlObject != nil {
 		// sql object with an id
 		id = sqlObject.GetSQLID()
-		// check if registered
-		_, b = r.sqlDecoderIDManagerImpl.objects[id]
+		// check if registered, as this object: it may carry the id of another object (audit I10)
+		registered, isRegistered := r.sqlDecoderIDManagerImpl.objects[id]
+		b = isRegistered && registered == o
 	} else {
 		id, b = r.sqlEncoderIDManagerImpl.GetObjectID(o)
 	}
@@ -297,11 +298,16 @@ func (r *sqlStoreIDManagerImpl) ClearObjectID(o ecore.EObject) {
 	var id int64
 	if sqlObject, _ := o.(Object); sqlObject != nil {
 		id = sqlObject.GetSQLID()
+		// forgotten, its id would bind it again to its rows (audit I10)
+		sqlObject.SetSQLID(0)
 	} else {
 		id = r.sqlEncoderIDManagerImpl.objects[o]
 		delete(r.sqlEncoderIDManagerImpl.objects, o)
 	}
-	delete(r.sqlDecoderIDManagerImpl.objects, id)
+	// only if it is the object of the id: an Object may carry an id of another object
+	if registered, isRegistered := r.sqlDecoderIDManagerImpl.objects[id]; isRegistered && registered == o {
+		delete(r.sqlDecoderIDManagerImpl.objects, id)
+	}
 	r.mutex.Unlock()
 }
 
@@ -894,38 +900,82 @@ func (e *Store) encodeFeatureValue(sqlObjectID int64, featureData *sqlEncoderFea
 }
 
 func (s *Store) getSQLID(eObject ecore.EObject) (int64, bool, error) {
+	sqlObjectID, isSqlObjectID, _, err := s.lookupSQLID(eObject)
+	return sqlObjectID, isSqlObjectID, err
+}
+
+// lookupSQLID returns the sql id of eObject, and whether it is in the store. An object not
+// registered with an id (an Object) is registered with it when the database has a row of its
+// class with this id; isForeign is true when the row is of another class: an Object may carry the
+// id of another database, of another object here, which it must not read or write (audit I10).
+func (s *Store) lookupSQLID(eObject ecore.EObject) (sqlObjectID int64, isSqlObjectID bool, isForeign bool, err error) {
 	// retrieve sql id for eObject
-	sqlObjectID, isSqlObjectID := s.sqlIDManager.GetObjectID(eObject)
-	if !isSqlObjectID {
-		// object is not in store - check if it exists in db
-		if sqlObjectID != 0 {
-			if err := s.executeQuery(
-				`SELECT objectID FROM ".objects" WHERE objectID=?`,
-				&sqlitex.ExecOptions{
-					Args: []any{sqlObjectID},
-					ResultFunc: func(stmt *sqlite.Stmt) error {
-						isSqlObjectID = true
-						return nil
-					},
-				}); err != nil {
-				return 0, false, err
-			}
+	sqlObjectID, isSqlObjectID = s.sqlIDManager.GetObjectID(eObject)
+	if !isSqlObjectID && sqlObjectID != 0 {
+		// object is not in store - check if it exists in db, as an object of its class
+		eClass := eObject.EClass()
+		var rowClass, rowNsURI string
+		isRow := false
+		if err := s.executeQuery(
+			`SELECT c.name,p.uri FROM ".objects" o JOIN ".classes" c ON c.classID=o.classID JOIN ".packages" p ON p.packageID=c.packageID WHERE o.objectID=?`,
+			&sqlitex.ExecOptions{
+				Args: []any{sqlObjectID},
+				ResultFunc: func(stmt *sqlite.Stmt) error {
+					isRow = true
+					rowClass = stmt.ColumnText(0)
+					rowNsURI = stmt.ColumnText(1)
+					return nil
+				},
+			}); err != nil {
+			return 0, false, false, err
 		}
+		isSqlObjectID = isRow && s.isRowOfClass(eClass, rowClass, rowNsURI)
 		if isSqlObjectID {
 			// object exists - register it as decoded
 			s.sqlIDManager.SetObjectID(eObject, sqlObjectID)
+		} else if isRow {
+			return 0, false, true, nil
 		}
 	}
-	return sqlObjectID, isSqlObjectID, nil
+	return sqlObjectID, isSqlObjectID, false, nil
+}
+
+// isRowOfClass returns true if a row of the class rowClass of the package rowNsURI may be the row of
+// an object of eClass: its class, or one of its subclasses (an object seen as its super class reads
+// the features of eClass in the rows of the object, as the inherited ones are in the tables of
+// their declaring class).
+func (s *Store) isRowOfClass(eClass ecore.EClass, rowClass string, rowNsURI string) bool {
+	if eClass == nil {
+		return false
+	}
+	ePackage := eClass.GetEPackage()
+	if ePackage != nil && eClass.GetName() == rowClass && ePackage.GetNsURI() == rowNsURI {
+		return true
+	}
+	var rowPackage ecore.EPackage
+	if ePackage != nil && ePackage.GetNsURI() == rowNsURI {
+		rowPackage = ePackage
+	} else if s.packageRegistry != nil {
+		rowPackage = s.packageRegistry.GetPackage(rowNsURI)
+	}
+	if rowPackage == nil {
+		return false
+	}
+	rowEClass, _ := rowPackage.GetEClassifier(rowClass).(ecore.EClass)
+	return rowEClass != nil && rowEClass.GetEAllSuperTypes().Contains(eClass)
 }
 
 // encode object sql id
 func (s *Store) encodeSQLID(eObject ecore.EObject, sqlContainerID int64, containerFeatureID int64) (int64, error) {
-	if sqlObjectID, isSqlObjectID, err := s.getSQLID(eObject); err != nil {
+	if sqlObjectID, isSqlObjectID, isForeign, err := s.lookupSQLID(eObject); err != nil {
 		return 0, err
 	} else if isSqlObjectID {
 		return sqlObjectID, nil
 	} else {
+		if sqlObject, _ := eObject.(Object); sqlObject != nil && isForeign {
+			// the id of another object here : encoded with a new one
+			sqlObject.SetSQLID(0)
+		}
 		return s.encodeObject(eObject, sqlContainerID, containerFeatureID)
 	}
 }
@@ -2032,15 +2082,11 @@ func postOrderIterator(object ecore.EObject) iter.Seq[ecore.EObject] {
 	}
 }
 
-// detach detaches object, whose id the store forgets, from the store: an object that keeps no id
-// of its own (Object) is encoded again with a new id when written again, and read through its
-// store, it read the rows of the new id, which do not exist yet, and was encoded empty (audit I08).
-// Detached, it keeps its values, which the store gives it, and is read as any object.
+// detach detaches object, whose id the store forgets, from the store: it is encoded again with a
+// new id when written again, and read through its store, it read the rows of the new id, which do
+// not exist yet, and was encoded empty (audit I08). Detached, it keeps its values, which the store
+// gives it, and is read as any object. An Object too: its id is forgotten with it (audit I10).
 func (s *Store) detach(object ecore.EObject) {
-	if _, isSQLObject := object.(Object); isSQLObject {
-		// encoded again with its own id, whose rows hold its values
-		return
-	}
 	s.detachFromStore(object)
 }
 
@@ -2108,8 +2154,8 @@ func (s *Store) deleteObjectRows(object ecore.EObject, id int64) error {
 }
 
 // UnRegister forgets the ids of object, and of its contents if withContents, once the
-// operations before it are executed : the objects are encoded again when written again, the
-// objects without id of their own detached from the store with their values
+// operations before it are executed : the objects are encoded again when written again, detached
+// from the store with their values (an Object forgets its sql id). Their rows are not deleted.
 func (s *Store) UnRegister(object ecore.EObject, withContents bool) *promise.Promise[any] {
 	// the objects are collected now, in the caller's goroutine : walking the contents locks
 	// the objects, and a reader may hold one while it waits for the writer

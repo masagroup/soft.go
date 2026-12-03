@@ -183,7 +183,7 @@ func TestSQLStore_Get_Int(t *testing.T) {
 	mockObject := NewMockObject(t)
 	mockObject.EXPECT().GetSQLID().Return(objectID).Once()
 	mockObject.EXPECT().SetSQLID(objectID).Return().Once()
-	mockObject.EXPECT().EClass().Return(eClass).Once()
+	mockObject.EXPECT().EClass().Return(eClass).Twice()
 	v := s.Get(mockObject, eFeature, -1)
 	assert.Equal(t, 3, v)
 }
@@ -214,7 +214,7 @@ func TestSQLStore_Get_Enum(t *testing.T) {
 	mockObject := NewMockObject(t)
 	mockObject.EXPECT().GetSQLID().Return(int64(7)).Once()
 	mockObject.EXPECT().SetSQLID(int64(7)).Once()
-	mockObject.EXPECT().EClass().Return(eClass).Once()
+	mockObject.EXPECT().EClass().Return(eClass).Twice()
 	mockPackageRegitry.EXPECT().GetPackage(libraryNSURI).Return(ePackage).Once()
 	v := s.Get(mockObject, eFeature, -1)
 	assert.Equal(t, 0, v)
@@ -222,7 +222,7 @@ func TestSQLStore_Get_Enum(t *testing.T) {
 	// Biography == 2
 	mockObject.EXPECT().GetSQLID().Return(int64(6)).Once()
 	mockObject.EXPECT().SetSQLID(int64(6)).Once()
-	mockObject.EXPECT().EClass().Return(eClass).Once()
+	mockObject.EXPECT().EClass().Return(eClass).Twice()
 	v = s.Get(mockObject, eFeature, -1)
 	assert.Equal(t, 2, v)
 }
@@ -240,7 +240,7 @@ func TestSQLStore_Get_String_Null(t *testing.T) {
 	mockObject := NewMockObject(t)
 	mockObject.EXPECT().GetSQLID().Return(int64(1)).Once()
 	mockObject.EXPECT().SetSQLID(int64(1)).Once()
-	mockObject.EXPECT().EClass().Return(eClass).Once()
+	mockObject.EXPECT().EClass().Return(eClass).Twice()
 
 	// database
 	dbPath := filepath.Join(t.TempDir(), "library.owner.sqlite")
@@ -269,7 +269,7 @@ func TestSQLStore_Get_Object_Nil(t *testing.T) {
 	mockObject := NewMockObject(t)
 	mockObject.EXPECT().GetSQLID().Return(int64(2)).Once()
 	mockObject.EXPECT().SetSQLID(int64(2)).Once()
-	mockObject.EXPECT().EClass().Return(eClass).Once()
+	mockObject.EXPECT().EClass().Return(eClass).Twice()
 
 	// database
 	dbPath := filepath.Join(t.TempDir(), "library.store.sqlite")
@@ -319,7 +319,7 @@ func TestSQLStore_Get_Object(t *testing.T) {
 
 	mockObject.EXPECT().GetSQLID().Return(int64(1)).Once()
 	mockObject.EXPECT().SetSQLID(int64(1)).Once()
-	mockObject.EXPECT().EClass().Return(eLibraryClass).Once()
+	mockObject.EXPECT().EClass().Return(eLibraryClass).Twice()
 	mockPackageRegitry.EXPECT().GetPackage(libraryNSURI).Return(ePackage).Once()
 	v, _ := s.Get(mockObject, eLibraryOwnerFeature, -1).(ecore.EObject)
 	require.NotNil(t, v)
@@ -359,7 +359,7 @@ func TestSQLStore_Get_Reference_WithFragment(t *testing.T) {
 
 	mockObject.EXPECT().GetSQLID().Return(int64(6)).Once()
 	mockObject.EXPECT().SetSQLID(int64(6)).Once()
-	mockObject.EXPECT().EClass().Return(eClass).Once()
+	mockObject.EXPECT().EClass().Return(eClass).Twice()
 	v, _ := s.Get(mockObject, eFeature, -1).(ecore.EObject)
 	require.NotNil(t, v)
 	assert.True(t, v.EIsProxy())
@@ -397,7 +397,7 @@ func TestSQLStore_Get_Reference_WithSQLID(t *testing.T) {
 
 	mockObject.EXPECT().GetSQLID().Return(int64(7)).Once()
 	mockObject.EXPECT().SetSQLID(int64(7)).Once()
-	mockObject.EXPECT().EClass().Return(eBookClass).Once()
+	mockObject.EXPECT().EClass().Return(eBookClass).Twice()
 	mockPackageRegitry.EXPECT().GetPackage("http:///org/eclipse/emf/examples/library/library.ecore/1.0.0").Return(ePackage).Once()
 	v, _ := s.Get(mockObject, eFeature, -1).(ecore.EObject)
 	require.NotNil(t, v)
@@ -431,7 +431,7 @@ func TestSQLStore_Set_Int(t *testing.T) {
 	mockObject := NewMockObject(t)
 	mockObject.EXPECT().GetSQLID().Return(objectID).Once()
 	mockObject.EXPECT().SetSQLID(objectID).Once()
-	mockObject.EXPECT().EClass().Return(eClass).Once()
+	mockObject.EXPECT().EClass().Return(eClass).Twice()
 	oldValue := s.Set(mockObject, eFeature, -1, 5, true)
 	assert.Equal(t, 4, oldValue)
 
@@ -471,7 +471,7 @@ func TestSQLStore_Set_Reference_Nil(t *testing.T) {
 	mockObject := NewMockObject(t)
 	mockObject.EXPECT().GetSQLID().Return(int64(6)).Once()
 	mockObject.EXPECT().SetSQLID(int64(6)).Once()
-	mockObject.EXPECT().EClass().Return(eClass).Once()
+	mockObject.EXPECT().EClass().Return(eClass).Twice()
 	oldValue, _ := s.Set(mockObject, eFeature, -1, nil, true).(ecore.EObject)
 	require.NotNil(t, oldValue)
 	assert.True(t, oldValue.EIsProxy())
@@ -512,7 +512,7 @@ func TestSQLStore_Set_List_Primitive(t *testing.T) {
 	mockObject := NewMockObject(t)
 	mockObject.EXPECT().GetSQLID().Return(int64(5)).Once()
 	mockObject.EXPECT().SetSQLID(int64(5)).Once()
-	mockObject.EXPECT().EClass().Return(eClass).Once()
+	mockObject.EXPECT().EClass().Return(eClass).Twice()
 	oldValue := s.Set(mockObject, eFeature, 1, "c4", true)
 	require.Equal(t, "c32", oldValue)
 
@@ -551,7 +551,7 @@ func TestSQLStore_Get_List_String(t *testing.T) {
 	mockObject := NewMockObject(t)
 	mockObject.EXPECT().GetSQLID().Return(int64(5)).Once()
 	mockObject.EXPECT().SetSQLID(int64(5)).Once()
-	mockObject.EXPECT().EClass().Return(eClass).Once()
+	mockObject.EXPECT().EClass().Return(eClass).Twice()
 	v := s.Get(mockObject, eFeature, 1)
 	require.Equal(t, "c32", v)
 }
@@ -569,7 +569,7 @@ func TestSQLStore_IsSet_SingleValue_NotSet(t *testing.T) {
 	mockObject := NewMockObject(t)
 	mockObject.EXPECT().GetSQLID().Return(int64(2)).Once()
 	mockObject.EXPECT().SetSQLID(int64(2)).Once()
-	mockObject.EXPECT().EClass().Return(eClass).Once()
+	mockObject.EXPECT().EClass().Return(eClass).Twice()
 
 	// database
 	dbPath := filepath.Join(t.TempDir(), "library.store.sqlite")
@@ -598,7 +598,7 @@ func TestSQLStore_IsSet_SingleValue(t *testing.T) {
 	mockObject := NewMockObject(t)
 	mockObject.EXPECT().GetSQLID().Return(int64(1)).Once()
 	mockObject.EXPECT().SetSQLID(int64(1)).Once()
-	mockObject.EXPECT().EClass().Return(eClass).Once()
+	mockObject.EXPECT().EClass().Return(eClass).Twice()
 
 	// database
 	dbPath := filepath.Join(t.TempDir(), "library.owner.sqlite")
@@ -627,7 +627,7 @@ func TestSQLStore_IsSet_ManyValue_NotSet(t *testing.T) {
 	mockObject := NewMockObject(t)
 	mockObject.EXPECT().GetSQLID().Return(int64(1)).Once()
 	mockObject.EXPECT().SetSQLID(int64(1)).Once()
-	mockObject.EXPECT().EClass().Return(eClass).Once()
+	mockObject.EXPECT().EClass().Return(eClass).Twice()
 
 	// database
 	dbPath := filepath.Join(t.TempDir(), "library.owner.sqlite")
@@ -656,7 +656,7 @@ func TestSQLStore_IsSet_ManyValue_Set(t *testing.T) {
 	mockObject := NewMockObject(t)
 	mockObject.EXPECT().GetSQLID().Return(int64(2)).Once()
 	mockObject.EXPECT().SetSQLID(int64(2)).Once()
-	mockObject.EXPECT().EClass().Return(eClass).Once()
+	mockObject.EXPECT().EClass().Return(eClass).Twice()
 
 	// database
 	dbPath := filepath.Join(t.TempDir(), "library.complex.sqlite")
@@ -697,7 +697,7 @@ func TestSQLStore_UnSet_Single(t *testing.T) {
 	mockObject := NewMockObject(t)
 	mockObject.EXPECT().GetSQLID().Return(int64(6)).Once()
 	mockObject.EXPECT().SetSQLID(int64(6)).Once()
-	mockObject.EXPECT().EClass().Return(eClass).Once()
+	mockObject.EXPECT().EClass().Return(eClass).Twice()
 	s.UnSet(mockObject, eFeature)
 
 	// check result by querying store directly
@@ -735,7 +735,7 @@ func TestSQLStore_UnSet_Many(t *testing.T) {
 	mockObject := NewMockObject(t)
 	mockObject.EXPECT().GetSQLID().Return(int64(5)).Once()
 	mockObject.EXPECT().SetSQLID(int64(5)).Once()
-	mockObject.EXPECT().EClass().Return(eClass).Once()
+	mockObject.EXPECT().EClass().Return(eClass).Twice()
 	s.UnSet(mockObject, eFeature)
 
 	// check result by querying store directly
@@ -773,7 +773,7 @@ func TestSQLStore_IsEmpty_False(t *testing.T) {
 	mockObject := NewMockObject(t)
 	mockObject.EXPECT().GetSQLID().Return(int64(5)).Once()
 	mockObject.EXPECT().SetSQLID(int64(5)).Once()
-	mockObject.EXPECT().EClass().Return(eClass).Once()
+	mockObject.EXPECT().EClass().Return(eClass).Twice()
 	assert.False(t, s.IsEmpty(mockObject, eFeature))
 }
 
@@ -799,9 +799,9 @@ func TestSQLStore_IsEmpty_True(t *testing.T) {
 	defer s.Close()
 
 	mockObject := NewMockObject(t)
-	mockObject.EXPECT().GetSQLID().Return(int64(5)).Once()
-	mockObject.EXPECT().SetSQLID(int64(5)).Once()
-	mockObject.EXPECT().EClass().Return(eClass).Once()
+	mockObject.EXPECT().GetSQLID().Return(int64(2)).Once()
+	mockObject.EXPECT().SetSQLID(int64(2)).Once()
+	mockObject.EXPECT().EClass().Return(eClass).Twice()
 	assert.True(t, s.IsEmpty(mockObject, eFeature))
 }
 
@@ -827,8 +827,8 @@ func TestSQLStore_IsEmpty_NonExisting(t *testing.T) {
 	defer s.Close()
 
 	mockObject := NewMockObject(t)
-	mockObject.EXPECT().GetSQLID().Return(int64(5)).Once()
-	mockObject.EXPECT().SetSQLID(int64(5)).Once()
+	mockObject.EXPECT().GetSQLID().Return(int64(1)).Once()
+	mockObject.EXPECT().SetSQLID(int64(1)).Maybe()
 	mockObject.EXPECT().EClass().Return(eClass).Once()
 	assert.True(t, s.IsEmpty(mockObject, eFeature))
 }
@@ -857,7 +857,7 @@ func TestSQLStore_Size(t *testing.T) {
 	mockObject := NewMockObject(t)
 	mockObject.EXPECT().GetSQLID().Return(int64(5)).Once()
 	mockObject.EXPECT().SetSQLID(int64(5)).Once()
-	mockObject.EXPECT().EClass().Return(eClass).Once()
+	mockObject.EXPECT().EClass().Return(eClass).Twice()
 	assert.Equal(t, 3, s.Size(mockObject, eFeature))
 }
 
@@ -883,9 +883,9 @@ func TestSQLStore_Size_Empty(t *testing.T) {
 	defer s.Close()
 
 	mockObject := NewMockObject(t)
-	mockObject.EXPECT().GetSQLID().Return(int64(5)).Once()
-	mockObject.EXPECT().SetSQLID(int64(5)).Once()
-	mockObject.EXPECT().EClass().Return(eClass).Once()
+	mockObject.EXPECT().GetSQLID().Return(int64(2)).Once()
+	mockObject.EXPECT().SetSQLID(int64(2)).Once()
+	mockObject.EXPECT().EClass().Return(eClass).Twice()
 	assert.Equal(t, 0, s.Size(mockObject, eFeature))
 }
 
@@ -911,8 +911,8 @@ func TestSQLStore_Size_NonExisting(t *testing.T) {
 	defer s.Close()
 
 	mockObject := NewMockObject(t)
-	mockObject.EXPECT().GetSQLID().Return(int64(5)).Once()
-	mockObject.EXPECT().SetSQLID(int64(5)).Once()
+	mockObject.EXPECT().GetSQLID().Return(int64(1)).Once()
+	mockObject.EXPECT().SetSQLID(int64(1)).Maybe()
 	mockObject.EXPECT().EClass().Return(eClass).Once()
 	assert.Equal(t, 0, s.Size(mockObject, eFeature))
 }
@@ -941,7 +941,7 @@ func TestSQLStore_Contains_Primitive(t *testing.T) {
 	mockObject := NewMockObject(t)
 	mockObject.EXPECT().GetSQLID().Return(int64(5)).Once()
 	mockObject.EXPECT().SetSQLID(int64(5)).Once()
-	mockObject.EXPECT().EClass().Return(eClass).Once()
+	mockObject.EXPECT().EClass().Return(eClass).Twice()
 	assert.True(t, s.Contains(mockObject, eFeature, "c31"))
 }
 
@@ -968,10 +968,11 @@ func TestSQLStore_Contains_Reference(t *testing.T) {
 	mockObject := NewMockObject(t)
 	mockObject.EXPECT().GetSQLID().Return(int64(2)).Once()
 	mockObject.EXPECT().SetSQLID(int64(2)).Once()
-	mockObject.EXPECT().EClass().Return(eClass).Once()
+	mockObject.EXPECT().EClass().Return(eClass).Twice()
 	mockRef := NewMockObject(t)
 	mockRef.EXPECT().GetSQLID().Return(int64(6)).Once()
 	mockRef.EXPECT().SetSQLID(int64(6)).Once()
+	mockRef.EXPECT().EClass().Return(ePackage.GetEClassifier("Book").(ecore.EClass)).Maybe()
 	assert.True(t, s.Contains(mockObject, eFeature, mockRef))
 }
 
@@ -997,8 +998,8 @@ func TestSQLStore_Contains_NoTable(t *testing.T) {
 	defer s.Close()
 
 	mockObject := NewMockObject(t)
-	mockObject.EXPECT().GetSQLID().Return(int64(3)).Once()
-	mockObject.EXPECT().SetSQLID(int64(3)).Once()
+	mockObject.EXPECT().GetSQLID().Return(int64(1)).Once()
+	mockObject.EXPECT().SetSQLID(int64(1)).Maybe()
 	mockObject.EXPECT().EClass().Return(eClass).Once()
 	assert.False(t, s.Contains(mockObject, eFeature, nil))
 }
@@ -1026,10 +1027,11 @@ func TestSQLStore_IndexOf_Existing(t *testing.T) {
 	mockObject := NewMockObject(t)
 	mockObject.EXPECT().GetSQLID().Return(int64(2)).Once()
 	mockObject.EXPECT().SetSQLID(int64(2)).Once()
-	mockObject.EXPECT().EClass().Return(eClass).Once()
+	mockObject.EXPECT().EClass().Return(eClass).Twice()
 	mockRef := NewMockObject(t)
 	mockRef.EXPECT().GetSQLID().Return(int64(6)).Once()
 	mockRef.EXPECT().SetSQLID(int64(6)).Once()
+	mockRef.EXPECT().EClass().Return(ePackage.GetEClassifier("Book").(ecore.EClass)).Maybe()
 	assert.Equal(t, 0, s.IndexOf(mockObject, eFeature, mockRef))
 }
 
@@ -1056,10 +1058,11 @@ func TestSQLStore_IndexOf_NonExisting(t *testing.T) {
 	mockObject := NewMockObject(t)
 	mockObject.EXPECT().GetSQLID().Return(int64(2)).Once()
 	mockObject.EXPECT().SetSQLID(int64(2)).Once()
-	mockObject.EXPECT().EClass().Return(eClass).Once()
+	mockObject.EXPECT().EClass().Return(eClass).Twice()
 	mockRef := NewMockObject(t)
 	mockRef.EXPECT().GetSQLID().Return(int64(3)).Once()
-	mockRef.EXPECT().SetSQLID(int64(3)).Once()
+	mockRef.EXPECT().SetSQLID(int64(3)).Maybe()
+	mockRef.EXPECT().EClass().Return(ePackage.GetEClassifier("Book").(ecore.EClass)).Maybe()
 	assert.Equal(t, -1, s.IndexOf(mockObject, eFeature, mockRef))
 }
 
@@ -1086,7 +1089,7 @@ func TestSQLStore_IndexOf_Multiple(t *testing.T) {
 	mockObject := NewMockObject(t)
 	mockObject.EXPECT().GetSQLID().Return(int64(5)).Once()
 	mockObject.EXPECT().SetSQLID(int64(5)).Once()
-	mockObject.EXPECT().EClass().Return(eClass).Once()
+	mockObject.EXPECT().EClass().Return(eClass).Twice()
 	assert.Equal(t, 1, s.IndexOf(mockObject, eFeature, "c2"))
 }
 
@@ -1113,10 +1116,11 @@ func TestSQLStore_LastIndexOf_Existing(t *testing.T) {
 	mockObject := NewMockObject(t)
 	mockObject.EXPECT().GetSQLID().Return(int64(2)).Once()
 	mockObject.EXPECT().SetSQLID(int64(2)).Once()
-	mockObject.EXPECT().EClass().Return(eClass).Once()
+	mockObject.EXPECT().EClass().Return(eClass).Twice()
 	mockRef := NewMockObject(t)
 	mockRef.EXPECT().GetSQLID().Return(int64(7)).Once()
 	mockRef.EXPECT().SetSQLID(int64(7)).Once()
+	mockRef.EXPECT().EClass().Return(ePackage.GetEClassifier("Book").(ecore.EClass)).Maybe()
 	assert.Equal(t, 1, s.LastIndexOf(mockObject, eFeature, mockRef))
 }
 
@@ -1143,10 +1147,11 @@ func TestSQLStore_LastIndexOf_NonExisting(t *testing.T) {
 	mockObject := NewMockObject(t)
 	mockObject.EXPECT().GetSQLID().Return(int64(2)).Once()
 	mockObject.EXPECT().SetSQLID(int64(2)).Once()
-	mockObject.EXPECT().EClass().Return(eClass).Once()
+	mockObject.EXPECT().EClass().Return(eClass).Twice()
 	mockRef := NewMockObject(t)
 	mockRef.EXPECT().GetSQLID().Return(int64(3)).Once()
-	mockRef.EXPECT().SetSQLID(int64(3)).Once()
+	mockRef.EXPECT().SetSQLID(int64(3)).Maybe()
+	mockRef.EXPECT().EClass().Return(ePackage.GetEClassifier("Book").(ecore.EClass)).Maybe()
 	assert.Equal(t, -1, s.LastIndexOf(mockObject, eFeature, mockRef))
 }
 
@@ -1173,7 +1178,7 @@ func TestSQLStore_LastIndexOf_Multiple(t *testing.T) {
 	mockObject := NewMockObject(t)
 	mockObject.EXPECT().GetSQLID().Return(int64(5)).Once()
 	mockObject.EXPECT().SetSQLID(int64(5)).Once()
-	mockObject.EXPECT().EClass().Return(eClass).Once()
+	mockObject.EXPECT().EClass().Return(eClass).Twice()
 	assert.Equal(t, 2, s.LastIndexOf(mockObject, eFeature, "c2"))
 }
 
@@ -1205,7 +1210,7 @@ func TestSQLStore_Remove_Object(t *testing.T) {
 	mockObject := NewMockObject(t)
 	mockObject.EXPECT().GetSQLID().Return(int64(2)).Once()
 	mockObject.EXPECT().SetSQLID(int64(2)).Once()
-	mockObject.EXPECT().EClass().Return(eLibraryClass).Once()
+	mockObject.EXPECT().EClass().Return(eLibraryClass).Twice()
 	mockPackageRegitry.EXPECT().GetPackage(libraryNSURI).Return(ePackage).Once()
 	book, _ := s.Remove(mockObject, eBooksFeature, 0, true).(Object)
 	require.NotNil(t, book)
@@ -1240,7 +1245,7 @@ func TestSQLStore_Remove_NonExisting(t *testing.T) {
 	mockObject := NewMockObject(t)
 	mockObject.EXPECT().GetSQLID().Return(int64(2)).Once()
 	mockObject.EXPECT().SetSQLID(int64(2)).Once()
-	mockObject.EXPECT().EClass().Return(eLibraryClass).Once()
+	mockObject.EXPECT().EClass().Return(eLibraryClass).Twice()
 	previous := s.Remove(mockObject, eBooksFeature, 2, true)
 	assert.Nil(t, previous)
 }
@@ -1269,7 +1274,7 @@ func TestSQLStore_Clear(t *testing.T) {
 	mockObject := NewMockObject(t)
 	mockObject.EXPECT().GetSQLID().Return(int64(5)).Once()
 	mockObject.EXPECT().SetSQLID(int64(5)).Once()
-	mockObject.EXPECT().EClass().Return(eClass).Once()
+	mockObject.EXPECT().EClass().Return(eClass).Twice()
 	s.Clear(mockObject, eFeature)
 
 	// check result by querying store directly
@@ -1307,7 +1312,7 @@ func TestSQLStore_Add_First_Empty(t *testing.T) {
 	mockObject := NewMockObject(t)
 	mockObject.EXPECT().GetSQLID().Return(int64(5)).Once()
 	mockObject.EXPECT().SetSQLID(int64(5)).Once()
-	mockObject.EXPECT().EClass().Return(eClass).Once()
+	mockObject.EXPECT().EClass().Return(eClass).Twice()
 	s.Add(mockObject, eFeature, 0, "c0")
 
 	// check result by querying store directly
@@ -1354,7 +1359,7 @@ func TestSQLStore_Add_First_NonEmpty(t *testing.T) {
 	mockObject := NewMockObject(t)
 	mockObject.EXPECT().GetSQLID().Return(int64(5)).Once()
 	mockObject.EXPECT().SetSQLID(int64(5)).Once()
-	mockObject.EXPECT().EClass().Return(eClass).Once()
+	mockObject.EXPECT().EClass().Return(eClass).Twice()
 	s.Add(mockObject, eFeature, 0, "c0")
 
 	// check result by querying store directly
@@ -1391,7 +1396,7 @@ func TestSQLStore_Add_Last(t *testing.T) {
 	mockObject := NewMockObject(t)
 	mockObject.EXPECT().GetSQLID().Return(int64(5)).Once()
 	mockObject.EXPECT().SetSQLID(int64(5)).Once()
-	mockObject.EXPECT().EClass().Return(eClass).Once()
+	mockObject.EXPECT().EClass().Return(eClass).Twice()
 	s.Add(mockObject, eFeature, 3, "c5")
 
 	// check result by querying store directly
@@ -1428,7 +1433,7 @@ func TestSQLStore_Add_Middle(t *testing.T) {
 	mockObject := NewMockObject(t)
 	mockObject.EXPECT().GetSQLID().Return(int64(5)).Once()
 	mockObject.EXPECT().SetSQLID(int64(5)).Once()
-	mockObject.EXPECT().EClass().Return(eClass).Once()
+	mockObject.EXPECT().EClass().Return(eClass).Twice()
 	s.Add(mockObject, eFeature, 1, "c12")
 
 	// check result by querying store directly
@@ -1494,7 +1499,7 @@ func TestSQLStore_AddAll(t *testing.T) {
 	mockObject := NewMockObject(t)
 	mockObject.EXPECT().GetSQLID().Return(int64(5)).Once()
 	mockObject.EXPECT().SetSQLID(int64(5)).Once()
-	mockObject.EXPECT().EClass().Return(eClass).Once()
+	mockObject.EXPECT().EClass().Return(eClass).Twice()
 
 	s.AddAll(mockObject, eFeature, 3, ecore.NewImmutableEList([]any{"c34", "c35"}))
 
@@ -1533,7 +1538,7 @@ func TestSQLStore_Move_End(t *testing.T) {
 	mockObject := NewMockObject(t)
 	mockObject.EXPECT().GetSQLID().Return(int64(5)).Once()
 	mockObject.EXPECT().SetSQLID(int64(5)).Once()
-	mockObject.EXPECT().EClass().Return(eClass).Once()
+	mockObject.EXPECT().EClass().Return(eClass).Twice()
 	s.Move(mockObject, eFeature, 0, 2, true)
 
 	// check result by querying store directly
@@ -1571,7 +1576,7 @@ func TestSQLStore_Move_Begin(t *testing.T) {
 	mockObject := NewMockObject(t)
 	mockObject.EXPECT().GetSQLID().Return(int64(5)).Once()
 	mockObject.EXPECT().SetSQLID(int64(5)).Once()
-	mockObject.EXPECT().EClass().Return(eClass).Once()
+	mockObject.EXPECT().EClass().Return(eClass).Twice()
 	s.Move(mockObject, eFeature, 2, 0, true)
 
 	// check result by querying store directly
@@ -1608,7 +1613,7 @@ func TestSQLStore_ToArray_Primitive(t *testing.T) {
 	mockObject := NewMockObject(t)
 	mockObject.EXPECT().GetSQLID().Return(int64(5)).Once()
 	mockObject.EXPECT().SetSQLID(int64(5)).Once()
-	mockObject.EXPECT().EClass().Return(eClass).Once()
+	mockObject.EXPECT().EClass().Return(eClass).Twice()
 	assert.Equal(t, []any{"c31", "c32", "c33"}, s.ToArray(mockObject, eFeature))
 }
 
@@ -1640,7 +1645,7 @@ func TestSQLStore_ToArray_Objects(t *testing.T) {
 	mockObject := NewMockObject(t)
 	mockObject.EXPECT().GetSQLID().Return(int64(2)).Once()
 	mockObject.EXPECT().SetSQLID(int64(2)).Once()
-	mockObject.EXPECT().EClass().Return(eLibraryClass).Once()
+	mockObject.EXPECT().EClass().Return(eLibraryClass).Twice()
 	mockPackageRegitry.EXPECT().GetPackage(libraryNSURI).Return(ePackage).Once()
 	a := s.ToArray(mockObject, eBooksFeature)
 	require.Equal(t, 2, len(a))
@@ -1675,6 +1680,7 @@ func TestSQLStore_GetContainer(t *testing.T) {
 	mockObject := NewMockObject(t)
 	mockObject.EXPECT().GetSQLID().Return(objectID).Once()
 	mockObject.EXPECT().SetSQLID(objectID).Once()
+	mockObject.EXPECT().EClass().Return(eBookClass).Once()
 	mockPackageRegitry.EXPECT().GetPackage(libraryNSURI).Return(ePackage).Once()
 
 	container, feature := s.GetContainer(mockObject)
@@ -1763,10 +1769,16 @@ func TestSQLStore_RemoveRoot(t *testing.T) {
 	require.NotNil(t, s)
 	defer s.Close()
 
+	ePackage := loadPackage("library.complex.ecore")
+	require.NotNil(t, ePackage)
+	eDocumentRootClass, _ := ePackage.GetEClassifier("DocumentRoot").(ecore.EClass)
+	require.NotNil(t, eDocumentRootClass)
+
 	objectID := int64(1)
 	mockObject := NewMockObject(t)
 	mockObject.EXPECT().GetSQLID().Return(objectID)
 	mockObject.EXPECT().SetSQLID(objectID).Return()
+	mockObject.EXPECT().EClass().Return(eDocumentRootClass)
 
 	s.RemoveRoot(mockObject)
 	roots := s.GetRoots()
@@ -1965,6 +1977,9 @@ func TestSQLStore_UnRegister(t *testing.T) {
 	mockObject2.EXPECT().GetSQLID().Return(2)
 	mockObject.EXPECT().EContents().Return(ecore.NewImmutableEList([]any{mockObject2})).Once()
 	mockObject2.EXPECT().EContents().Return(ecore.NewImmutableEList([]any{})).Once()
+	// their sql ids are forgotten (audit I10)
+	mockObject.EXPECT().SetSQLID(int64(0)).Once()
+	mockObject2.EXPECT().SetSQLID(int64(0)).Once()
 	_, err = s.UnRegister(mockObject, true).Await(context.Background())
 	require.NoError(t, err)
 }

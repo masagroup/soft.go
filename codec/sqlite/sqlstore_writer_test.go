@@ -46,6 +46,8 @@ func newLendable(t *testing.T, eClass ecore.EClass, objectID int64) *MockObject 
 	mockObject := NewMockObject(t)
 	mockObject.EXPECT().GetSQLID().Return(objectID).Maybe()
 	mockObject.EXPECT().SetSQLID(objectID).Return().Maybe()
+	// forgotten by UnRegister (audit I10)
+	mockObject.EXPECT().SetSQLID(int64(0)).Return().Maybe()
 	mockObject.EXPECT().EClass().Return(eClass).Maybe()
 	return mockObject
 }

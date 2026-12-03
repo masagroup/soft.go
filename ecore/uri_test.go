@@ -10,6 +10,9 @@
 package ecore
 
 import (
+	"io"
+	"os"
+	"path/filepath"
 	"runtime"
 	"sync"
 	"testing"
@@ -206,4 +209,87 @@ func TestURI_ReplacePrefix_Authority(t *testing.T) {
 			assert.Equal(t, NewURI(tc.newPrefix).Host(), got.Host(), tc.uri)
 		}
 	}
+}
+
+// A parsed uri keeps its components escaped as written, as EMF's URI, and the uris derived from
+// it are the uris of the same texts: the path and the fragment were decoded, and the derived uris
+// were built from the decoded components, so that the uri without fragment of a proxy was not the
+// uri of its resource (audit D09).
+func TestURI_ComponentsKeepTheirEscapes(t *testing.T) {
+	uri := NewURI("dir/a%20b.xml#//@x.0")
+	assert.Equal(t, "dir/a%20b.xml", uri.Path())
+	assert.Equal(t, "//@x.0", uri.Fragment())
+	assert.True(t, NewURI("dir/a%20b.xml").Equals(uri.TrimFragment()))
+	assert.Equal(t, "dir/a%20b.xml?q", NewURI("dir/a%20b.xml?q#f").TrimFragment().String())
+	assert.Equal(t, "dir/a%20b.xml#f", NewURI("dir/a%20b.xml?q#f").TrimQuery().String())
+	assert.Equal(t, "file:///C:/my%20dir/other.xml#/", NewURI("file:///C:/my%20dir/base.xml").Resolve(NewURI("other.xml#/")).String())
+	assert.Equal(t, "//@a%2Fb", NewURI("a.xml#//@a%2Fb").Fragment(), "an escaped '/' of a fragment is not a separator")
+	assert.Equal(t, "my%20dir/a.xml", NewURI("my%20dir/./a.xml").Normalize().String())
+	user := NewURI("http://u%40x:p%3Aw@host:80/p%20q")
+	assert.Equal(t, "u%40x", user.Username())
+	assert.Equal(t, "p%3Aw", user.Password())
+	assert.Equal(t, "host", user.Host())
+	assert.Equal(t, "80", user.Port())
+	assert.Equal(t, "/p%20q", user.Path())
+	assert.Equal(t, "http://u%40x:p%3Aw@host:80/p%20q", NewURIBuilder(user).URI().String())
+	assert.Equal(t, "b:c", NewURI("file:b:c").Path(), "opaque")
+
+	// the resource of an escaped uri is found through the uri of a proxy to one of its objects
+	rs := NewEResourceSetImpl()
+	r := rs.CreateResource(NewURI("dir/a%20b.xml"))
+	root := NewDynamicEObjectImpl()
+	r.GetContents().Add(root)
+	assert.Same(t, root, rs.GetEObject(NewURI("dir/a%20b.xml#/"), false))
+	assert.Equal(t, 1, rs.GetResources().Size())
+}
+
+// The cache of uris gives the same components to a text whether it was parsed or built first: the
+// parsed components were decoded, the built ones not, and the first one cached won (audit D10).
+func TestURI_CacheParsedOrBuiltFirst(t *testing.T) {
+	built := NewURIBuilder(nil).SetPath("zz/p%20q.xml").URI()
+	parsed := NewURI("zz/p%20q.xml")
+	assert.Same(t, built, parsed)
+	assert.Equal(t, "zz/p%20q.xml", parsed.Path())
+
+	parsed = NewURI("yy/p%20q.xml")
+	built = NewURIBuilder(nil).SetPath("yy/p%20q.xml").URI()
+	assert.Same(t, parsed, built)
+	assert.Equal(t, "yy/p%20q.xml", built.Path())
+}
+
+// CreateFileURI escapes what the parser would read otherwise, and a file uri is opened as the file
+// of its decoded path: a name holding '%', '#' or '?' gave a text which did not parse back, or to
+// another uri (audit D09).
+func TestCreateFileURI_Escapes(t *testing.T) {
+	for _, tc := range []struct{ path, want string }{
+		{"dir9/50%.xml", "dir9/50%25.xml"},
+		{"dir/a#b?.xml", "dir/a%23b%3F.xml"},
+		{"a:b/c:d.xml", "a%3Ab/c:d.xml"},
+		{"dir/a\tb.xml", "dir/a%09b.xml"},
+		{"my dir/a.xml", "my dir/a.xml"},
+	} {
+		uri := CreateFileURI(tc.path)
+		require.NotNil(t, uri, tc.path)
+		assert.Equal(t, tc.want, uri.String(), tc.path)
+		parsed, err := ParseURI(tc.want)
+		require.NoError(t, err, tc.path)
+		assert.Equal(t, uri.Path(), parsed.Path(), tc.path)
+		assert.Empty(t, parsed.Scheme(), tc.path)
+		name, err := fileName(uri)
+		require.NoError(t, err, tc.path)
+		assert.Equal(t, tc.path, name, tc.path)
+	}
+
+	dir := t.TempDir()
+	path := filepath.Join(dir, "a b%#.xml")
+	require.NoError(t, os.WriteFile(path, []byte("content"), 0o600))
+	handler := &FileURIHandler{}
+	uri := CreateFileURI(path)
+	require.True(t, handler.CanHandle(uri))
+	rd, err := handler.CreateReader(NewURI(uri.String()))
+	require.NoError(t, err)
+	content, err := io.ReadAll(rd)
+	require.NoError(t, err)
+	require.NoError(t, rd.Close())
+	assert.Equal(t, "content", string(content))
 }

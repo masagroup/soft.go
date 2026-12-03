@@ -3,8 +3,10 @@ package ecore
 import (
 	"errors"
 	"io"
+	"net/url"
 	"os"
 	"runtime"
+	"strings"
 )
 
 // URIHandler ...
@@ -24,6 +26,14 @@ func fileName(uri *URI) (string, error) {
 	}
 	if runtime.GOOS == "windows" && len(name) >= 3 && name[0] == '/' && name[2] == ':' {
 		name = name[1:]
+	}
+	// the path of a uri is escaped, the name of the file is not (as EMF's toFileString)
+	if strings.IndexByte(name, '%') >= 0 {
+		decoded, err := url.PathUnescape(name)
+		if err != nil {
+			return "", errors.New("the uri '" + uri.String() + "' has an invalid file path: " + err.Error())
+		}
+		name = decoded
 	}
 	return name, nil
 }

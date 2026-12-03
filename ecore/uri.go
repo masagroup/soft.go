@@ -251,31 +251,43 @@ func NewURI(rawURI string) *URI {
 func ParseURI(rawURI string) (*URI, error) {
 	uri := uriCache.Get(rawURI)
 	if uri == nil {
-		if url, err := url.Parse(rawURI); err != nil {
+		// url.Parse validates the text and finds its scheme; the components are the parts of the
+		// text, escaped as written, as EMF's URI keeps them: url.Parse decodes the path, the
+		// fragment and the user info, and the uris derived from decoded components were the uris
+		// of other texts (audit D09)
+		url, err := url.Parse(rawURI)
+		if err != nil {
 			return nil, err
-		} else {
-			uri = &URI{scheme: url.Scheme, path: url.Path, fragment: url.Fragment, query: url.RawQuery, rawURI: rawURI}
-			// the authority follows the scheme and its ':' (as url.Parse, a relative "///path" is a path)
-			afterScheme := rawURI
-			if len(url.Scheme) > 0 {
-				afterScheme = rawURI[len(url.Scheme)+1:]
-			}
-			uri.hasAuthority = strings.HasPrefix(afterScheme, "//") && (len(url.Scheme) > 0 || !strings.HasPrefix(afterScheme, "///"))
-			if url.User != nil {
-				uri.username = url.User.Username()
-				uri.password, _ = url.User.Password()
-			}
-			if i := strings.IndexByte(url.Host, ':'); i >= 0 {
-				uri.host = url.Host[0:i]
-				uri.port = url.Host[i+1:]
-			} else {
-				uri.host = url.Host
-			}
-			if len(url.Opaque) > 0 {
-				uri.path = url.Opaque
-			}
-			uri = uriCache.GetOrSet(rawURI, uri)
 		}
+		uri = &URI{scheme: url.Scheme, rawURI: rawURI}
+		rest := rawURI
+		// as url.Parse, the fragment follows the first '#' and the query the first '?' before it
+		if i := strings.IndexByte(rest, '#'); i >= 0 {
+			rest, uri.fragment = rest[:i], rest[i+1:]
+		}
+		if i := strings.IndexByte(rest, '?'); i >= 0 {
+			rest, uri.query = rest[:i], rest[i+1:]
+		}
+		// the authority follows the scheme and its ':' (as url.Parse, a relative "///path" is a path)
+		if len(url.Scheme) > 0 {
+			rest = rest[len(url.Scheme)+1:]
+		}
+		uri.hasAuthority = strings.HasPrefix(rest, "//") && (len(url.Scheme) > 0 || !strings.HasPrefix(rest, "///"))
+		if uri.hasAuthority {
+			authority := rest[2:]
+			rest = ""
+			if i := strings.IndexByte(authority, '/'); i >= 0 {
+				authority, rest = authority[:i], authority[i:]
+			}
+			if i := strings.LastIndexByte(authority, '@'); i >= 0 {
+				uri.username, uri.password, _ = strings.Cut(authority[:i], ":")
+				authority = authority[i+1:]
+			}
+			uri.host, uri.port, _ = strings.Cut(authority, ":")
+		}
+		// the path of a hierarchical uri, or the opaque part
+		uri.path = rest
+		uri = uriCache.GetOrSet(rawURI, uri)
 	}
 	return uri, nil
 }
@@ -795,18 +807,60 @@ func resolvePath(base string, child string, _ bool) string {
 	return normalize(path)
 }
 
+// CreateFileURI returns the uri of the file path, its path escaped as EMF's createFileURI escapes
+// it: '%', '#', '?', the control characters, and ':' in the first segment of a relative path, which
+// the parser would read as an escape, a fragment, a query, an error or a scheme (audit D09).
+// FileURIHandler opens the file of the decoded path.
 func CreateFileURI(path string) *URI {
 	p := filepath.ToSlash(path)
 	if len(p) == 0 {
 		return emptyURI
 	} else {
+		isAbsolute := filepath.IsAbs(p)
 		builder := NewURIBuilder(nil)
-		builder.SetPath(p)
-		if isAbsolute := filepath.IsAbs(p); isAbsolute {
+		builder.SetPath(escapeFilePath(p, !isAbsolute && p[0] != '/'))
+		if isAbsolute {
 			builder.SetScheme("file")
 		}
 		return builder.URI()
 	}
+}
+
+// escapeFilePath escapes in the file path p what a uri path cannot hold as is, and ':' in its first
+// segment if relative.
+func escapeFilePath(p string, relative bool) string {
+	// the end of the first segment of a relative path, where a ':' would end a scheme
+	firstEnd := 0
+	if relative {
+		if firstEnd = strings.IndexByte(p, '/'); firstEnd < 0 {
+			firstEnd = len(p)
+		}
+	}
+	mustEscape := func(i int) bool {
+		c := p[i]
+		return c == '%' || c == '#' || c == '?' || c < 0x20 || c == 0x7f || (c == ':' && i < firstEnd)
+	}
+	i := 0
+	for i < len(p) && !mustEscape(i) {
+		i++
+	}
+	if i == len(p) {
+		return p
+	}
+	const hex = "0123456789ABCDEF"
+	var s strings.Builder
+	s.Grow(len(p) + 8)
+	s.WriteString(p[:i])
+	for ; i < len(p); i++ {
+		if c := p[i]; mustEscape(i) {
+			s.WriteByte('%')
+			s.WriteByte(hex[c>>4])
+			s.WriteByte(hex[c&0xf])
+		} else {
+			s.WriteByte(c)
+		}
+	}
+	return s.String()
 }
 
 func CreateMemoryURI(path string) *URI {

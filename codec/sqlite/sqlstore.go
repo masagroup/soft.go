@@ -497,18 +497,22 @@ var ErrStoreFailed = errors.New("sql store failed")
 // the operation timeout. A read is then not executed, a write is still executed
 var ErrStoreOperationTimeout = errors.New("sql store operation timeout")
 
-func backupDB(dstConn, srcConn *sqlite.Conn) error {
+func backupDB(dstConn, srcConn *sqlite.Conn) (err error) {
 	backup, err := sqlite.NewBackup(dstConn, "main", srcConn, "main")
 	if err != nil {
 		return err
 	}
+	defer func() {
+		// closed on error too: an unfinished backup keeps both connections busy, and they fail
+		// to close (audit I05)
+		if closeErr := backup.Close(); err == nil {
+			err = closeErr
+		}
+	}()
 	if more, err := backup.Step(-1); err != nil {
 		return err
 	} else if more {
 		return errors.New("full backup step with remaining pages")
-	}
-	if err := backup.Close(); err != nil {
-		return err
 	}
 	return nil
 }
@@ -1272,11 +1276,10 @@ func (s *Store) executeOperation(op *operation) {
 		op.err = err
 		return
 	}
-	if op.commitBefore {
-		s.commit()
-	}
-	if op.flush {
-		// committed first : the errors collected include the ones of the commit
+	if op.flush || op.commitBefore {
+		// committed first : the errors collected include the ones of the commit. Executed out of
+		// a transaction: SQLite refuses a backup of a connection in a write transaction, as
+		// Serialize makes of a big database (audit I05)
 		s.commit()
 		op.result, op.err = op.fn()
 		return

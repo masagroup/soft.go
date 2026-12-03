@@ -206,6 +206,24 @@ type sqlEncoder struct {
 	// an object, 0 while it does not: the operations of a store waiting for its writer give up
 	// only when it waits for a lock that they may hold (audit I03)
 	lockWaitStart atomic.Int64
+	// encoded, when set, collects the objects the encoder registers, and those it registers with
+	// their store once encoded: a store forgets them when its operation fails (audit I09)
+	encoded *sqlEncodedObjects
+}
+
+// sqlEncodedObjects are the objects registered by an encoder, and those registered with their
+// store once encoded, in their order.
+type sqlEncodedObjects struct {
+	registered []sqlEncodedObject
+	stored     []ecore.EObject
+}
+
+// sqlEncodedObject is an object registered by an encoder with id, and the id it had before, 0 for
+// none: the id of an Object, which it keeps.
+type sqlEncodedObject struct {
+	object     ecore.EObject
+	id         int64
+	previousID int64
 }
 
 // sqlDeferredTarget is the encoded value of a reference to an object of the encoded resource not
@@ -386,6 +404,7 @@ func (e *sqlEncoder) encodeObject(eObject ecore.EObject, sqlContainerID int64, c
 		// args
 		args := []any{}
 		// object id
+		previousID := sqlObjectID
 		if sqlObjectID != 0 {
 			args = append(args, sqlObjectID)
 		} else {
@@ -429,6 +448,9 @@ func (e *sqlEncoder) encodeObject(eObject ecore.EObject, sqlContainerID int64, c
 
 		// register object in registry
 		e.sqlIDManager.SetObjectID(eObject, sqlObjectID)
+		if e.encoded != nil {
+			e.encoded.registered = append(e.encoded.registered, sqlEncodedObject{eObject, sqlObjectID, previousID})
+		}
 
 		// lock object to ensure its object features values are not modified
 		// while encoding, until it is registered with its store. The lock is not reentrant:
@@ -512,6 +534,9 @@ func (e *sqlEncoder) encodeObject(eObject ecore.EObject, sqlContainerID int64, c
 		// register in sql object manager
 		// (must be done at the end otherwise internal data of eObject may disappear if its a EStoreEObject)
 		e.sqlObjectManager.registerObject(eObject, locked)
+		if e.encoded != nil {
+			e.encoded.stored = append(e.encoded.stored, eObject)
+		}
 	}
 	logger.Debug("object encoded", zap.Int64("id", sqlObjectID))
 	return sqlObjectID, nil

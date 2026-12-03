@@ -1364,6 +1364,9 @@ func (s *Store) executeOperation(op *operation) {
 	if e := s.loggerOperations.Check(zap.DebugLevel, "execute"); e != nil {
 		e.Write(zap.Int64("goid", goid.Get()), zap.Object("operation", &operationMarshaler{op: op}))
 	}
+	// the objects the operation encodes, forgotten if it fails (audit I09)
+	encoded := &sqlEncodedObjects{}
+	s.encoded = encoded
 	func() {
 		defer func() {
 			if r := recover(); r != nil {
@@ -1372,11 +1375,18 @@ func (s *Store) executeOperation(op *operation) {
 		}()
 		op.result, op.err = op.fn()
 	}()
+	s.encoded = nil
 	if op.err != nil {
 		s.loggerOperations.Error("error", zap.Object("operation", &operationMarshaler{op: op}), zap.Error(op.err))
 		s.addError(op.err)
 		// reset the statements left stepped by a panic
 		s.writerConn.SetInterrupt(nil)
+		if len(encoded.registered) > 0 && !s.writerConn.AutocommitEnabled() {
+			if err := s.forgetEncoded(encoded); err != nil {
+				s.loggerOperations.Error("forget encoded", zap.Object("operation", &operationMarshaler{op: op}), zap.Error(err))
+				s.addError(err)
+			}
+		}
 		// some errors roll the transaction back : its writes are lost
 		if s.txOpen && s.writerConn.AutocommitEnabled() {
 			s.loggerOperations.Error("transaction rolled back", zap.Object("operation", &operationMarshaler{op: op}), zap.Error(op.err))
@@ -2019,12 +2029,69 @@ func (s *Store) detach(object ecore.EObject) {
 		// encoded again with its own id, whose rows hold its values
 		return
 	}
+	s.detachFromStore(object)
+}
+
+// detachFromStore sets no store to object if this store is its store: it keeps its values, which
+// the store gives it.
+func (s *Store) detachFromStore(object ecore.EObject) {
 	if storeObject, _ := object.(ecore.EStoreProvider); storeObject != nil && storeObject.GetEStore() == ecore.EStore(s) {
 		// as encodeObject, the writer may wait for the lock of the object
 		s.lockWaitStart.Store(time.Now().UnixNano())
 		storeObject.SetEStore(nil)
 		s.lockWaitStart.Store(0)
 	}
+}
+
+// forgetEncoded forgets the objects a failed operation encoded (audit I09): an object whose
+// encoding failed stayed registered, half written, and every later write of it skipped its
+// encoding and updated rows that did not exist. The objects encoded and registered with the store
+// are detached from it first, with their values, then the rows of all of them are deleted and
+// their ids forgotten (an Object gets back the id it had): they are encoded again, whole, when
+// written again.
+func (s *Store) forgetEncoded(encoded *sqlEncodedObjects) error {
+	for _, object := range encoded.stored {
+		s.detachFromStore(object)
+	}
+	var errs []error
+	for _, registered := range slices.Backward(encoded.registered) {
+		if err := s.deleteObjectRows(registered.object, registered.id); err != nil {
+			errs = append(errs, err)
+		}
+		s.sqlIDManager.ClearObjectID(registered.object)
+		if sqlObject, _ := registered.object.(Object); sqlObject != nil {
+			sqlObject.SetSQLID(registered.previousID)
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// deleteObjectRows deletes the rows of the object of id: its row of the objects table, the rows of
+// the tables of the classes of its hierarchy, and the rows of its lists.
+func (s *Store) deleteObjectRows(object ecore.EObject, id int64) error {
+	deleteRows := func(table *sqlTable) error {
+		return s.executeQuery("DELETE FROM "+sqlEscapeIdentifier(table.name)+" WHERE "+table.keyName()+"=?", &sqlitex.ExecOptions{Args: []any{id}})
+	}
+	classData, err := s.getEncoderClassData(object.EClass())
+	if err != nil {
+		return err
+	}
+	var errs []error
+	for _, eHierarchyClass := range classData.hierarchy {
+		hierarchyData, err := s.getEncoderClassData(eHierarchyClass)
+		if err != nil {
+			errs = append(errs, err)
+			continue
+		}
+		errs = append(errs, deleteRows(hierarchyData.schema.table))
+		for itFeature := hierarchyData.features.Iterator(); itFeature.Next(); {
+			if featureData, _ := classData.getFeatureData(itFeature.Key()); featureData != nil && featureData.schema.table != nil {
+				errs = append(errs, deleteRows(featureData.schema.table))
+			}
+		}
+	}
+	errs = append(errs, deleteRows(s.schema.objectsTable))
+	return errors.Join(errs...)
 }
 
 // UnRegister forgets the ids of object, and of its contents if withContents, once the

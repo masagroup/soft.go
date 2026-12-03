@@ -1586,3 +1586,78 @@ func TestSQLStore_Writer_UnRegisteredObjectAddedAgain(t *testing.T) {
 		require.NoError(t, s.Close())
 	}
 }
+
+// an object whose encoding failed is not registered: it stayed registered, half written, and every
+// later write skipped its encoding and updated rows that did not exist (audit I09)
+func TestSQLStore_Writer_FailedEncodingNotRegistered(t *testing.T) {
+	m := newLibraryModel(t)
+	title := m.bookClass.GetEStructuralFeatureFromName("title")
+	require.NotNil(t, title)
+	ctx := context.Background()
+	s, err := NewStore(filepath.Join(t.TempDir(), "library.sqlite"), ecore.NewURI(""), nil, nil, nil)
+	require.NoError(t, err)
+	defer s.Close()
+
+	book := ecore.NewEStoreEObjectImpl(false)
+	book.SetEClass(m.bookClass)
+	book.ESet(title, "T")
+	book.ESet(m.publicationDate, "not a date") // the encoder fails on it
+	s.AddRoot(book)
+	require.Error(t, s.Flush(ctx))
+	_, registered := s.sqlIDManager.GetObjectID(book)
+	assert.False(t, registered)
+
+	date := time.Date(2015, time.September, 6, 4, 24, 46, 0, time.UTC)
+	book.ESet(m.publicationDate, &date)
+	s.AddRoot(book)
+	require.NoError(t, s.Flush(ctx))
+	assert.Equal(t, "T", s.Get(book, title, -1))
+	if stored, _ := s.Get(book, m.publicationDate, -1).(*time.Time); assert.NotNil(t, stored) {
+		assert.True(t, date.Equal(*stored))
+	}
+}
+
+// the contents encoded before the failure of their container are forgotten with it, and keep
+// their values (audit I09)
+func TestSQLStore_Writer_FailedEncodingForgetsContents(t *testing.T) {
+	m := newLibraryModel(t)
+	title := m.bookClass.GetEStructuralFeatureFromName("title")
+	require.NotNil(t, title)
+	ctx := context.Background()
+	s, err := NewStore(filepath.Join(t.TempDir(), "library.sqlite"), ecore.NewURI(""), nil, nil, nil)
+	require.NoError(t, err)
+	defer s.Close()
+
+	newBook := func(name string, date any) ecore.EObject {
+		book := ecore.NewEStoreEObjectImpl(false)
+		book.SetEClass(m.bookClass)
+		book.ESet(title, name)
+		book.ESet(m.publicationDate, date)
+		return book
+	}
+	date := time.Date(2015, time.September, 6, 4, 24, 46, 0, time.UTC)
+	library := ecore.NewEStoreEObjectImpl(false)
+	library.SetEClass(m.libraryClass)
+	good, bad := newBook("good", &date), newBook("bad", "not a date")
+	library.EGet(m.libraryBooks).(ecore.EList).AddAll(ecore.NewImmutableEList([]any{good, bad}))
+	s.AddRoot(library)
+	require.Error(t, s.Flush(ctx))
+	for _, object := range []ecore.EObject{library, good, bad} {
+		_, registered := s.sqlIDManager.GetObjectID(object)
+		assert.False(t, registered)
+	}
+	assert.True(t, good.(ecore.EStoreProvider).GetEStore() == nil, "detached")
+	assert.Equal(t, "good", good.EGet(title), "with its values")
+
+	bad.ESet(m.publicationDate, &date)
+	s.AddRoot(library)
+	require.NoError(t, s.Flush(ctx))
+	assert.Equal(t, "good", s.Get(good, title, -1))
+	assert.Equal(t, "bad", s.Get(bad, title, -1))
+	assert.Equal(t, 2, s.Size(library, m.libraryBooks))
+	var objects int
+	require.NoError(t, s.ExecuteQuery(ctx, `SELECT COUNT(*) FROM ".objects"`, &sqlitex.ExecOptions{
+		ResultFunc: func(stmt *sqlite.Stmt) error { objects = stmt.ColumnInt(0); return nil },
+	}))
+	assert.Equal(t, 3, objects, "the rows of the failed encoding are deleted")
+}

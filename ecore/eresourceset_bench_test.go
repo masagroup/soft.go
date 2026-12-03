@@ -129,24 +129,24 @@ func BenchmarkEResourceSet_ResolveAll(b *testing.B) {
 
 // BenchmarkEResourceSet_GetResource measures a lookup of an already loaded resource
 // by URI, for resource sets of a growing number of resources, with the uri of the
-// resource (same) or with a uri the converter maps to it (mapped).
+// resource (same), with a uri the converter maps to it (mapped), or with the
+// nsURI of a registered package, which no resource of the set has (package).
 func BenchmarkEResourceSet_GetResource(b *testing.B) {
-	for _, mapped := range []bool{false, true} {
+	for _, kind := range []string{"same", "mapped", "package"} {
 		for _, nbResources := range []int{4, 16, 64, 256} {
-			name := "same"
-			if mapped {
-				name = "mapped"
-			}
-			b.Run(fmt.Sprintf("%s/resources=%d", name, nbResources), func(b *testing.B) {
+			b.Run(fmt.Sprintf("%s/resources=%d", kind, nbResources), func(b *testing.B) {
 				rs := NewEResourceSetImpl()
 				rs.GetURIConverter().GetURIMap()[*NewURI("bench:/")] = *NewURI("memory:/bench/")
 				uris := make([]*URI, nbResources)
 				for i := range nbResources {
 					resourceURI := NewURI(fmt.Sprintf("memory:/bench/doc%d.xml", i))
 					rs.CreateResource(resourceURI)
-					if mapped {
+					switch kind {
+					case "mapped":
 						uris[i] = NewURI(fmt.Sprintf("bench:/doc%d.xml", i))
-					} else {
+					case "package":
+						uris[i] = NewURI(NS_URI)
+					default:
 						uris[i] = resourceURI
 					}
 				}

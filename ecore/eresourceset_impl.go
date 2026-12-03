@@ -107,18 +107,24 @@ func (r *EResourceSetImpl) GetResource(uri *URI, loadOnDemand bool) EResource {
 		}
 	}
 
-	ePackage := r.GetPackageRegistry().GetPackage(uri.String())
-	if ePackage != nil {
-		resource := ePackage.EResource()
-		if resource != nil {
-			if r.uriResourceMap != nil {
-				r.uriResourceMap[uri] = resource
+	// a resource of the set with this uri, then the package registry, then a resource of the set
+	// whose uri normalizes to the normalized uri. EMF ResourceSetImpl.getResource looks in all the
+	// resources of the set before the registry (its delegatedGetResource): a resource of the set
+	// with the uri of a registered package is the resource of that uri (audit D14). Only a resource
+	// whose uri the converter maps onto the nsURI of a registered package differs: the package
+	// comes first, so that a package is found without normalizing its uri
+	resource := r.getResourceWithURI(uri)
+	if resource == nil {
+		if ePackage := r.GetPackageRegistry().GetPackage(uri.String()); ePackage != nil {
+			if resource := ePackage.EResource(); resource != nil {
+				if r.uriResourceMap != nil {
+					r.uriResourceMap[uri] = resource
+				}
+				return resource
 			}
-			return resource
 		}
+		resource = r.getNormalizedResource(uri)
 	}
-
-	resource := r.getIndexedResource(uri)
 	if resource != nil {
 		if loadOnDemand && !resource.IsLoaded() {
 			resource.Load()
@@ -143,15 +149,20 @@ func (r *EResourceSetImpl) GetResource(uri *URI, loadOnDemand bool) EResource {
 	return nil
 }
 
-// getIndexedResource returns the resource of the set whose uri, once normalized
-// by the uri converter, is uri normalized, or nil. The resources are indexed by
-// uri and by normalized uri, and the list of the resources is only scanned when
-// the index cannot answer.
-func (r *EResourceSetImpl) getIndexedResource(uri *URI) EResource {
-	// same uri : no normalization needed
+// getResourceWithURI returns the resource of the set whose uri is uri, from the
+// index of the resources, or nil: no normalization needed.
+func (r *EResourceSetImpl) getResourceWithURI(uri *URI) EResource {
 	if resource := r.resourceIndex[uri.String()]; resource != nil && uri.Equals(resource.GetURI()) {
 		return resource
 	}
+	return nil
+}
+
+// getNormalizedResource returns the resource of the set whose uri, once
+// normalized by the uri converter, is uri normalized, or nil. The resources are
+// indexed by uri and by normalized uri, and the list of the resources is only
+// scanned when the index cannot answer.
+func (r *EResourceSetImpl) getNormalizedResource(uri *URI) EResource {
 	uriConverter := r.GetURIConverter()
 	normalizedURI := uriConverter.Normalize(uri)
 	if resource := r.resourceIndex[normalizedURI.String()]; resource != nil {

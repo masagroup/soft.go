@@ -1698,11 +1698,13 @@ func (s *Store) doIsSet(object ecore.EObject, feature ecore.EStructuralFeature) 
 	return false, nil
 }
 
+// UnSet is executed in the background, as a Set without result: its caller may hold the lock of
+// object, which the writer may need to encode it (audit I11)
 func (s *Store) UnSet(object ecore.EObject, feature ecore.EStructuralFeature) {
 	_, _ = s.execute(
 		newOperation("UnSet", operationWrite, object, feature, -1, nil, func() (any, error) {
 			return s.doUnSet(object, feature)
-		}, withWait()))
+		}))
 }
 
 func (s *Store) doUnSet(object ecore.EObject, feature ecore.EStructuralFeature) (any, error) {
@@ -2594,11 +2596,21 @@ func (mi moveIndexes) String() string {
 	return fmt.Sprintf("{ sourceIndex : %v, targetIndex %v}", mi.sourceIndex, mi.targetIndex)
 }
 
+// Move waits for the writer only when its result is needed: its caller may hold the lock of the
+// list, which the writer may need to encode its owner (audit I11)
 func (s *Store) Move(object ecore.EObject, feature ecore.EStructuralFeature, sourceIndex int, targetIndex int, needResult bool) any {
-	return resultAs[any](s.execute(
+	var options []operationOption
+	if needResult {
+		options = append(options, withWait())
+	}
+	result, err := s.execute(
 		newOperation("Move", operationWrite, object, feature, -1, moveIndexes{sourceIndex, targetIndex}, func() (any, error) {
 			return s.doMove(object, feature, sourceIndex, targetIndex, needResult)
-		}, withWait())))
+		}, options...))
+	if needResult {
+		return resultAs[any](result, err)
+	}
+	return nil
 }
 
 func (s *Store) doMove(object ecore.EObject, feature ecore.EStructuralFeature, sourceIndex int, targetIndex int, needResult bool) (decoded any, err error) {

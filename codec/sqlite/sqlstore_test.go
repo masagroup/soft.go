@@ -4257,3 +4257,42 @@ func TestSQLStore_Writer_FailedEncodingForgetsContents(t *testing.T) {
 	}))
 	assert.Equal(t, 3, objects, "the rows of the failed encoding are deleted")
 }
+
+// UnSet and Move without result do not wait for the writer (audit I11): their callers hold the
+// lock of the object or of its list, which the writer may need
+func TestSQLStore_Writer_UnSetMoveNoWait(t *testing.T) {
+	s, _, book, eFeature := newDataListTestStore(t, nil)
+	defer s.Close()
+	expected := s.ToArray(book, eFeature)
+	require.Greater(t, len(expected), 1)
+
+	release := sync.OnceFunc(blockWriter(t, s))
+	defer release() // before Close, on a failure
+	returned := make(chan struct{})
+	go func() {
+		defer close(returned)
+		s.Move(book, eFeature, 0, len(expected)-1, false)
+		s.UnSet(book, eFeature)
+	}()
+	select {
+	case <-returned:
+	case <-time.After(5 * time.Second):
+		require.Fail(t, "UnSet or Move without result waits for the writer")
+	}
+	// Move with a result waits
+	moved := make(chan any, 1)
+	go func() { moved <- s.Move(book, eFeature, 0, 0, true) }()
+	select {
+	case <-moved:
+		require.Fail(t, "Move with a result does not wait for the writer")
+	case <-time.After(50 * time.Millisecond):
+	}
+	release()
+	select {
+	case <-moved:
+	case <-time.After(5 * time.Second):
+		require.Fail(t, "Move with a result is not executed")
+	}
+	require.NoError(t, s.Flush(context.Background()))
+	require.Empty(t, s.ToArray(book, eFeature))
+}

@@ -1121,13 +1121,19 @@ func (s *Store) canReadConcurrently(op *operation) bool {
 
 // execute executes an operation :
 // - from the writer goroutine (an operation calling the store), now on the writer connection
-// - a read independent of the pending writes, now on a pool connection
+// - a read independent of the pending writes, now on a pool connection: the one of a read of
+// the goroutine being executed (from the body of an All loop), or another one
 // - otherwise by the writer, waiting for its result if the operation was created withWait
 func (s *Store) execute(op *operation) (any, error) {
 	if goid.Get() == s.writerGoid.Load() {
 		return op.fn()
 	}
 	if op.type_ == operationRead && s.canReadConcurrently(op) {
+		if s.boundConn() != nil {
+			// a second connection taken while this one is held may never come, all of them
+			// being held by goroutines waiting for one too (audit I02)
+			return s.executeOnBound(op)
+		}
 		return s.executeConcurrently(op)
 	}
 	s.enqueue(op)
@@ -1135,6 +1141,24 @@ func (s *Store) execute(op *operation) (any, error) {
 		return nil, nil
 	}
 	return s.await(op)
+}
+
+// executeOnBound executes a read on the connection bound to the current goroutine, which is
+// executing another read
+func (s *Store) executeOnBound(op *operation) (result any, err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			result, err = nil, s.panicError(op, r)
+		}
+	}()
+	if e := s.loggerOperations.Check(zap.DebugLevel, "execute"); e != nil {
+		e.Write(zap.Int64("goid", goid.Get()), zap.Object("operation", &operationMarshaler{op: op}))
+	}
+	result, err = op.fn()
+	if err != nil {
+		s.loggerOperations.Error("error", zap.Object("operation", &operationMarshaler{op: op}), zap.Error(err))
+	}
+	return
 }
 
 // executeConcurrently executes a read on a pool connection, in the current goroutine

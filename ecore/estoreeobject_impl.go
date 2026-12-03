@@ -196,11 +196,13 @@ func (o *EStoreEObjectImpl) IsCache() bool {
 	return o.config.Load().isCache()
 }
 
-// ClearCache clears the cached values.
+// ClearCache clears the cached values. The cache gets a new epoch, with the configuration: a value
+// read from the store before the clear is not cached after it (audit E02).
 func (o *EStoreEObjectImpl) ClearCache() {
 	o.mutex.Lock()
 	defer o.mutex.Unlock()
-	o.CompactEStoreEObjectImpl.ClearCache()
+	config := o.config.Load()
+	o.reconfigure(config.getStore(), config.isCache(), func([]cachedFeatureValue) []cachedFeatureValue { return nil })
 }
 
 // the store is read without holding the object : the store may wait for another goroutine

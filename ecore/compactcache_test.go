@@ -24,6 +24,15 @@ var compactTestFeatures = []int{0, 3, 7, 8, 15, 16, 31, 40, 62, 63, 64, 70}
 
 // TestCompactCache_ConcurrentCacheIfAbsent caches each feature from several goroutines at once:
 // one value wins per feature, every goroutine gets it, and it stays cached.
+// cacheIfAbsent caches the value of featureID unless one is cached, and returns the cached one.
+func (o *CompactEStoreEObjectImpl) cacheIfAbsent(featureID int, value any) any {
+	for {
+		if value, cached := o.cacheIfAbsentAt(o.cache.Load().epochOf(), featureID, value); cached {
+			return value
+		}
+	}
+}
+
 func TestCompactCache_ConcurrentCacheIfAbsent(t *testing.T) {
 	for round := range 200 {
 		o := newTestCompactEStoreEObject(nil)

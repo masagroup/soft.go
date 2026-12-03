@@ -306,7 +306,8 @@ func TestEStoreEObjectImpl_MissRacingSetEStore(t *testing.T) {
 }
 
 // The epoch of the cache: a value read with a configuration replaced meanwhile fails to be
-// cached, and ClearCache keeps the epoch.
+// cached, and ClearCache advances the epoch: a value read before it fails to be cached too
+// (audit E02).
 func TestEStoreEObjectImpl_CacheEpoch(t *testing.T) {
 	m := newReadBenchModel()
 	o := NewEStoreEObjectImpl(true)
@@ -324,7 +325,10 @@ func TestEStoreEObjectImpl_CacheEpoch(t *testing.T) {
 	assert.Equal(t, "fresh", value)
 	o.ClearCache()
 	assert.Nil(t, o.getCached(1))
-	assert.Equal(t, current, o.cache.Load().epochOf())
-	_, cached = o.cacheIfAbsentAt(current, 1, "again")
+	assert.Equal(t, current+1, o.cache.Load().epochOf())
+	assert.Equal(t, current+1, o.config.Load().getEpoch())
+	_, cached = o.cacheIfAbsentAt(current, 1, "stale")
+	assert.False(t, cached)
+	_, cached = o.cacheIfAbsentAt(current+1, 1, "again")
 	assert.True(t, cached)
 }

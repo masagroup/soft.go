@@ -133,34 +133,40 @@ func (o *CompactEStoreEObjectImpl) EDynamicGet(dynamicFeatureID int) any {
 	}
 
 	// 2. Cache miss
-	shouldCache := false
 	feature := o.EClass().GetEStructuralFeature(dynamicFeatureID)
-	if !feature.IsTransient() {
-		if feature.IsMany() {
+	for {
+		// the epoch of the cache the value is read for: ClearCache changes it
+		epoch := o.cache.Load().epochOf()
+		shouldCache := false
+		if !feature.IsTransient() {
+			if feature.IsMany() {
+				if IsMapType(feature) {
+					result = o.asInternal().CreateMap(feature, o.getStore())
+				} else {
+					result = o.asInternal().CreateList(feature, o.getStore())
+				}
+				shouldCache = true
+			} else if store := o.getStore(); store != nil {
+				result = store.Get(o.AsEObject(), feature, NO_INDEX)
+				shouldCache = true
+			}
+		} else if feature.IsMany() {
 			if IsMapType(feature) {
-				result = o.asInternal().CreateMap(feature, o.getStore())
+				result = o.asInternal().CreateMap(feature, nil)
 			} else {
-				result = o.asInternal().CreateList(feature, o.getStore())
+				result = o.asInternal().CreateList(feature, nil)
 			}
 			shouldCache = true
-		} else if store := o.getStore(); store != nil {
-			result = store.Get(o.AsEObject(), feature, NO_INDEX)
-			shouldCache = true
 		}
-	} else if feature.IsMany() {
-		if IsMapType(feature) {
-			result = o.asInternal().CreateMap(feature, nil)
-		} else {
-			result = o.asInternal().CreateList(feature, nil)
+		if !shouldCache || result == nil {
+			return result
 		}
-		shouldCache = true
-	}
-
-	if shouldCache && result != nil {
 		// unless set meanwhile
-		return o.cacheIfAbsent(dynamicFeatureID, result)
+		if value, cached := o.cacheIfAbsentAt(epoch, dynamicFeatureID, result); cached {
+			return value
+		}
+		// cleared meanwhile: the value read may be stale, read again
 	}
-	return result
 }
 
 // EDynamicSet writes the value to the store, then caches it. It takes no lock: two goroutines

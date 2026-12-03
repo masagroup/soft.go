@@ -42,10 +42,10 @@ type compactCache struct {
 	// cache is the only place the values of the object are kept. It is never changed: a cache
 	// with other overflow values is a copy.
 	overflow map[int]any
-	// epoch is the configuration of the object the values were cached with: a concrete type
-	// that changes how its values are read (EStoreEObjectImpl: store, cache flag) replaces the
-	// cache with a new epoch, so that a value read with the previous configuration fails to be
-	// cached (cacheIfAbsentAt). It is 0 for the other types.
+	// epoch is the generation of the cache the values were cached in: ClearCache, and a concrete
+	// type that changes how its values are read (EStoreEObjectImpl: store, cache flag), replace
+	// the cache with a new epoch, so that a value read from the store before fails to be cached
+	// (cacheIfAbsentAt). It is 0 until the first replacement.
 	epoch uint64
 }
 
@@ -333,23 +333,6 @@ func (o *CompactEStoreEObjectImpl) setCached(featureID int, value any) {
 	}
 }
 
-// cacheIfAbsent caches the value of featureID unless one is cached, and returns the cached one.
-func (o *CompactEStoreEObjectImpl) cacheIfAbsent(featureID int, value any) any {
-	for {
-		c := o.cache.Load()
-		if current, _ := c.get(featureID); current != nil {
-			return current
-		}
-		// a nil cached is replaced
-		if current, added := c.add(featureID, value, false); added && current != nil {
-			return current
-		}
-		if cached, replaced := o.replace(c, featureID, value, compactSetIfAbsent); replaced {
-			return cached
-		}
-	}
-}
-
 // cacheIfAbsentAt caches the value of featureID unless one is cached, while the cache has epoch:
 // it returns the cached value, and false if the cache has another epoch.
 func (o *CompactEStoreEObjectImpl) cacheIfAbsentAt(epoch uint64, featureID int, value any) (any, bool) {
@@ -384,15 +367,16 @@ func (o *CompactEStoreEObjectImpl) unsetCached(featureID int) {
 }
 
 // ClearCache clears all cached feature values from the dynamic compact cache. The cache is sealed
-// first: a value added to it meanwhile is cleared too.
+// first: a value added to it meanwhile is cleared too. The empty cache has the next epoch, even when
+// nothing is cached: a value read from the store before the clear is not cached after it, by a
+// reader that missed the cache before (audit E02).
 func (o *CompactEStoreEObjectImpl) ClearCache() {
 	for {
 		c := o.cache.Load()
-		if c == nil {
-			return
+		if c != nil {
+			c.seal()
 		}
-		c.seal()
-		if o.cache.CompareAndSwap(c, emptyCache(c.epoch)) {
+		if o.cache.CompareAndSwap(c, emptyCache(c.epochOf()+1)) {
 			return
 		}
 	}

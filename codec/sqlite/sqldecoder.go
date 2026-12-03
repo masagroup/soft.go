@@ -650,6 +650,7 @@ type Decoder struct {
 	resource     ecore.EResource
 	withFeatures bool
 	withObjects  bool
+	classes      []ecore.EClass // the classes of the classes table, by class id
 }
 
 const SQLITE_MAX_ALLOCATION_SIZE = 2147483391
@@ -1017,7 +1018,7 @@ func (d *Decoder) decodeEnums() error {
 
 func (d *Decoder) decodeClasses() error {
 	return d.executeQueryTransient(
-		d.schema.classesTable.selectQuery(nil, "", ""),
+		d.schema.classesTable.selectQuery(nil, "", d.schema.classesTable.keyName()+" ASC"),
 		&sqlitex.ExecOptions{
 			ResultFunc: func(stmt *sqlite.Stmt) error {
 				classID := stmt.ColumnInt64(0)
@@ -1038,6 +1039,7 @@ func (d *Decoder) decodeClasses() error {
 					eClass:   eClass,
 					eFactory: ecore.GetRegistryFactory(d.packageRegistry, ePackage),
 				}
+				d.classes = append(d.classes, eClass)
 				return nil
 			},
 		})
@@ -1093,13 +1095,13 @@ func (d *Decoder) decodeObjects() error {
 
 // decodeFeatures decodes the features of the objects : the tables are read and the values
 // decoded in parallel, one task per class, and the objects are set serially once every
-// task is done, since setting a feature modifies other objects (containers, opposites)
+// task is done, since setting a feature modifies other objects (containers, opposites).
+// The classes are set in the order of their ids, so that a decode does the same each time.
 func (d *Decoder) decodeFeatures() error {
 	// the classes to decode : each leaf class and its super types, once
 	decoded := map[ecore.EClass]struct{}{}
 	classes := []ecore.EClass{}
-	for _, classData := range d.classDataMap {
-		eClass := classData.eClass
+	for _, eClass := range d.classes {
 		itSuper := eClass.GetEAllSuperTypes().Iterator()
 		for eClass != nil {
 			if _, isDecoded := decoded[eClass]; !isDecoded {
@@ -1309,9 +1311,28 @@ func (d *Decoder) decodeFeatureList(objectID int64, feature ecore.EStructuralFea
 	return newFeatureSetter(eObject, feature, func() {
 		if len(values) > 0 {
 			eList := eObject.EGetResolve(feature, false).(ecore.EList)
+			existing := eList.Size()
 			eList.AddAll(ecore.NewImmutableEList(values))
+			if existing > 0 {
+				// the inverse of an opposite set before put some values in the list, in the order
+				// it was set in, and AddAll added none of them again : the stored order wins
+				orderList(eList, values)
+			}
 		}
 	}, values...), nil
+}
+
+// orderList moves the values of list to the positions they have in values : the values come
+// first, in their order, then the other values of the list
+func orderList(list ecore.EList, values []any) {
+	for i, value := range values {
+		if i < list.Size() && list.Get(i) == value {
+			continue
+		}
+		if position := list.IndexOf(value); position > i {
+			list.Move(position, i)
+		}
+	}
 }
 
 func (d *Decoder) addError(err error) {

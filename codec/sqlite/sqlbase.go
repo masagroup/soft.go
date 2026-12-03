@@ -422,6 +422,19 @@ func (d *sqlBase) hasTable(name string) (bool, error) {
 	return exists, err
 }
 
+// tableColumns returns the names of the columns of the table name, none if there is no such table
+func (d *sqlBase) tableColumns(name string) (map[string]struct{}, error) {
+	columns := map[string]struct{}{}
+	err := d.executeQuery(`SELECT name FROM pragma_table_info(?);`, &sqlitex.ExecOptions{
+		Args: []any{name},
+		ResultFunc: func(stmt *sqlite.Stmt) error {
+			columns[stmt.ColumnText(0)] = struct{}{}
+			return nil
+		},
+	})
+	return columns, err
+}
+
 func (d *sqlBase) decodeProperties() (map[string]string, error) {
 	// result
 	properties := map[string]string{}

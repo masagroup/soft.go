@@ -9,9 +9,7 @@
 package integration
 
 import (
-	"bytes"
 	"fmt"
-	"io"
 	"os"
 	"testing"
 	"time"
@@ -373,31 +371,4 @@ func TestXMLDecoderMaps(t *testing.T) {
 		assert.Equal(t, i, l.Size())
 	}
 
-}
-
-func BenchmarkXMLDecoderDynamicLibraryComplexBig(b *testing.B) {
-	// load package
-	ePackage := loadPackage("library.complex.ecore")
-	require.NotNil(b, ePackage)
-
-	// create resource
-	uri := ecore.NewURI("testdata/xml/library.complex.big.xml")
-	eResource := ecore.NewEResourceImpl()
-	eResource.SetURI(uri)
-	eResourceSet := ecore.NewEResourceSetImpl()
-	eResourceSet.GetResources().Add(eResource)
-	eResourceSet.GetPackageRegistry().RegisterPackage(ePackage)
-
-	// get file content
-	content, err := os.ReadFile(uri.String())
-	require.Nil(b, err)
-	r := bytes.NewReader(content)
-
-	for b.Loop() {
-		_, err = r.Seek(0, io.SeekStart)
-		require.Nil(b, err)
-		xmlDecoder := xml.NewDecoder(eResource, r, nil)
-		xmlDecoder.DecodeResource()
-		require.True(b, eResource.GetErrors().Empty(), diagnosticError(eResource.GetErrors()))
-	}
 }

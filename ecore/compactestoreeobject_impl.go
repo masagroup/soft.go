@@ -23,15 +23,21 @@ type internalCompactEStoreEObjectImpl interface {
 
 // CompactEStoreEObjectImpl is an abstract compact reflective EObject implementation.
 // It defines no store fields; concrete structs must implement GetEStore() EStore.
-// It uses CompactEObjectImpl, a container published atomically and a dynamic compact strong cache.
+// It keeps its class, a container and a header published atomically, and a dynamic compact strong
+// cache. It does not use the packed fields of CompactEObjectImpl, which cannot be read without
+// lock: it does not embed it, and is smaller.
 type CompactEStoreEObjectImpl struct {
-	CompactEObjectImpl
+	AbstractEObject
 	class EClass
 	// cache holds the cached values. It is never changed, but replaced with a compare-and-swap:
 	// a value is read from it without lock, at each access to a feature, and a value read from
 	// the store is cached without lock. The object takes no lock: a concrete type that needs one
 	// (ELockProvider for the SQL encoder, ordered writes) provides it.
 	cache atomic.Pointer[compactCache]
+	// epoch counts the clears of the cache: a cache of an older epoch is stale, and a value read
+	// from the store at an epoch is cached only while the object is at it (cacheIfAbsentAt). One
+	// word in the object, so that a clear leaves no cache behind to hold the new epoch.
+	epoch atomic.Uint64
 	// container is the container of the object and its feature ID, nil while not known: it is
 	// then read from the store by the first reader, and published with a compare-and-swap, as
 	// readers do not take a lock. An object without store keeps it unknown until its container
@@ -39,8 +45,8 @@ type CompactEStoreEObjectImpl struct {
 	container atomic.Pointer[compactContainer]
 	// header is the resource, the adapters, the proxy URI and the deliver flag of the object, nil
 	// for none and deliver. It is never changed, but replaced with a compare-and-swap: they are
-	// read without lock, at each notification, and the packed fields of CompactEObjectImpl, two
-	// words written one after the other, cannot be (audit E01).
+	// read without lock, at each notification, and packed fields, two words written one after the
+	// other as those of CompactEObjectImpl, cannot be (audit E01).
 	header atomic.Pointer[compactHeader]
 }
 
@@ -61,7 +67,6 @@ type compactContainer struct {
 var noContainer = &compactContainer{featureID: -1}
 
 func (o *CompactEStoreEObjectImpl) Initialize() {
-	o.CompactEObjectImpl.Initialize()
 	// the container is not known yet (nil)
 	o.container.Store(nil)
 }
@@ -110,7 +115,7 @@ func setFeatureValue(values []cachedFeatureValue, featureID int, value any) []ca
 
 // cachedValues returns the cached values.
 func (o *CompactEStoreEObjectImpl) cachedValues() []any {
-	featureValues := o.cache.Load().featureValues()
+	featureValues := o.visibleCache().featureValues()
 	values := make([]any, len(featureValues))
 	for i, v := range featureValues {
 		values[i] = v.value
@@ -120,14 +125,8 @@ func (o *CompactEStoreEObjectImpl) cachedValues() []any {
 
 // isCached reports whether the value of featureID is cached.
 func (o *CompactEStoreEObjectImpl) isCached(featureID int) bool {
-	_, cached := o.cache.Load().get(featureID)
+	_, cached := o.visibleCache().get(featureID)
 	return cached
-}
-
-// getCached returns the cached value of featureID, nil if none. It reads without lock.
-func (o *CompactEStoreEObjectImpl) getCached(featureID int) any {
-	value, _ := o.cache.Load().get(featureID)
-	return value
 }
 
 // cachedValue returns the cached value of featureID, nil if none.
@@ -148,8 +147,8 @@ func (o *CompactEStoreEObjectImpl) EDynamicGet(dynamicFeatureID int) any {
 	// 2. Cache miss
 	feature := o.EClass().GetEStructuralFeature(dynamicFeatureID)
 	for {
-		// the epoch of the cache the value is read for: ClearCache changes it
-		epoch := o.cache.Load().epochOf()
+		// the epoch the value is read at: ClearCache advances it
+		epoch := o.epoch.Load()
 		shouldCache := false
 		if !feature.IsTransient() {
 			if feature.IsMany() {
@@ -332,6 +331,18 @@ func (o *CompactEStoreEObjectImpl) EInternalResource() EResource {
 
 func (o *CompactEStoreEObjectImpl) ESetInternalResource(resource EResource) {
 	o.updateHeader(func(h *compactHeader) { h.resource = resource })
+}
+
+// EContents returns a view of the contents, created at each call, as CompactEObjectImpl.
+func (o *CompactEStoreEObjectImpl) EContents() EList {
+	eObject := o.AsEObject()
+	return newEContentsList(eObject, eObject.EClass().GetEContainmentFeatures(), true)
+}
+
+// ECrossReferences returns a view of the cross references, created at each call as EContents.
+func (o *CompactEStoreEObjectImpl) ECrossReferences() EList {
+	eObject := o.AsEObject()
+	return newEContentsList(eObject, eObject.EClass().GetECrossReferenceFeatures(), true)
 }
 
 func (o *CompactEStoreEObjectImpl) ESetInternalContainer(newContainer EObject, newContainerFeatureID int) {

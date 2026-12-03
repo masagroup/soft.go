@@ -25,6 +25,13 @@ const compactSlots = 63
 // place any more.
 const compactSealed = uint64(1) << compactSlots
 
+// compactUnverified is the bit of compactCache.mask of a cache published in place of no cache, or
+// of a stale one, until its writer verified that the object was still at its epoch after it:
+// ClearCache, finding no cache to drop, may have advanced the epoch of the object meanwhile. The
+// epoch of such a cache is checked at each read, that of a verified cache is not: ClearCache drops
+// it before it returns.
+const compactUnverified = uint64(1) << compactSlots
+
 // compactCache is the cached values of a CompactEStoreEObjectImpl. It is read without lock.
 //
 // The value of a feature ID below compactSlots is in the slot of the ID, published by mask. A value
@@ -42,10 +49,9 @@ type compactCache struct {
 	// cache is the only place the values of the object are kept. It is never changed: a cache
 	// with other overflow values is a copy.
 	overflow map[int]any
-	// epoch is the generation of the cache the values were cached in: ClearCache, and a concrete
-	// type that changes how its values are read (EStoreEObjectImpl: store, cache flag), replace
-	// the cache with a new epoch, so that a value read from the store before fails to be cached
-	// (cacheIfAbsentAt). It is 0 until the first replacement.
+	// epoch is the epoch of the object the values were cached at (CompactEStoreEObjectImpl.epoch):
+	// once ClearCache advanced the epoch of the object, the cache is stale and its values are not
+	// read any more.
 	epoch uint64
 }
 
@@ -57,22 +63,6 @@ const (
 	compactSetIfAbsent                      // the value is cached unless a value other than nil is
 	compactUnset                            // the cached value is removed
 )
-
-// epochOf returns the epoch of c, 0 for none.
-func (c *compactCache) epochOf() uint64 {
-	if c == nil {
-		return 0
-	}
-	return c.epoch
-}
-
-// emptyCache returns an empty cache of epoch: nil for 0.
-func emptyCache(epoch uint64) *compactCache {
-	if epoch == 0 {
-		return nil
-	}
-	return &compactCache{epoch: epoch}
-}
 
 // get returns the value of featureID in c, and whether it is cached.
 func (c *compactCache) get(featureID int) (any, bool) {
@@ -128,7 +118,7 @@ func (c *compactCache) seal() {
 		return
 	}
 	claimed := c.claimed.Or(compactSealed) &^ compactSealed
-	for c.mask.Load() != claimed {
+	for c.mask.Load()&^compactUnverified != claimed {
 		runtime.Gosched()
 	}
 }
@@ -209,20 +199,22 @@ func newCompactCache(n int) *compactCache {
 	return &compactCache{values: make([]any, n)}
 }
 
-// copyWith returns a copy of c, sealed or not published, with the value of featureID changed by
-// change, with slots for the feature IDs below slots at least, and the cached value of featureID.
-func (c *compactCache) copyWith(featureID int, value any, change compactChange, slots int) (*compactCache, any) {
+// copyWith returns a copy of c at epoch, sealed or not published, with the value of featureID
+// changed by change, with slots for the feature IDs below slots at least, and the cached value of
+// featureID. A copy without value is nil.
+func (c *compactCache) copyWith(epoch uint64, featureID int, value any, change compactChange, slots int) (*compactCache, any) {
 	var mask uint64
 	if c != nil {
-		mask = c.mask.Load()
+		mask = c.mask.Load() &^ compactUnverified
 		slots = max(slots, len(c.values))
 	}
 	if change != compactUnset && featureID < compactSlots {
 		slots = max(slots, featureID+1)
 	}
 	result := newCompactCache(min(slots, compactSlots))
+	result.epoch = epoch
 	if c != nil {
-		result.epoch, result.overflow = c.epoch, c.overflow
+		result.overflow = c.overflow
 	}
 	for m := mask; m != 0; m &= m - 1 {
 		id := bits.TrailingZeros64(m)
@@ -258,16 +250,16 @@ func (c *compactCache) copyWith(featureID int, value any, change compactChange, 
 		}
 	}
 	if mask == 0 && result.overflow == nil {
-		return emptyCache(result.epoch), cached
+		return nil, cached
 	}
 	result.mask.Store(mask)
 	result.claimed.Store(mask)
 	return result, cached
 }
 
-// with returns a copy of c, sealed or not published, with the value of featureID.
-func (c *compactCache) with(featureID int, value any) *compactCache {
-	result, _ := c.copyWith(featureID, value, compactSet, 0)
+// with returns a copy of c at epoch, sealed or not published, with the value of featureID.
+func (c *compactCache) with(epoch uint64, featureID int, value any) *compactCache {
+	result, _ := c.copyWith(epoch, featureID, value, compactSet, 0)
 	return result
 }
 
@@ -283,7 +275,7 @@ func (c *compactCache) featureValues() []cachedFeatureValue {
 	if c == nil {
 		return nil
 	}
-	mask := c.mask.Load()
+	mask := c.mask.Load() &^ compactUnverified
 	values := make([]cachedFeatureValue, 0, bits.OnesCount64(mask)+len(c.overflow))
 	for m := mask; m != 0; m &= m - 1 {
 		id := bits.TrailingZeros64(m)
@@ -295,21 +287,85 @@ func (c *compactCache) featureValues() []cachedFeatureValue {
 	return values
 }
 
-// replace replaces c, the cache of the object, with a copy of c whose value of featureID is
-// changed by change: c is sealed first. When featureID has no slot in c, the copy has a slot for
-// each feature of the class of the object, so that the object caches all its values in place in
-// one block, or twice the slots of c if more, for a feature ID beyond its class. It returns the
-// value cached for featureID, and false if another writer replaced c meanwhile.
-func (o *CompactEStoreEObjectImpl) replace(c *compactCache, featureID int, value any, change compactChange) (any, bool) {
-	c.seal()
+// visibleCache returns the cache of the object whose values are read: nil for none, and for an
+// unverified cache a clear made stale. A verified cache is read without its epoch checked: a clear
+// that made it stale drops it before it returns, and a read meanwhile is a read before the clear.
+// A cache of an epoch newer than the object, which EStoreEObjectImpl publishes before advancing the
+// epoch of the object, is read.
+func (o *CompactEStoreEObjectImpl) visibleCache() *compactCache {
+	c := o.cache.Load()
+	if c != nil && c.mask.Load()&compactUnverified != 0 && c.epoch < o.epoch.Load() {
+		return nil
+	}
+	return c
+}
+
+// getCached returns the cached value of featureID, nil if none. It reads without lock: the value
+// of a slot of a verified cache with one load of its mask, as a cache without epoch.
+func (o *CompactEStoreEObjectImpl) getCached(featureID int) any {
+	c := o.cache.Load()
+	if c == nil {
+		return nil
+	}
+	mask := c.mask.Load()
+	if mask&compactUnverified != 0 && c.epoch < o.epoch.Load() {
+		return nil
+	}
+	if featureID >= compactSlots {
+		return c.overflow[featureID]
+	}
+	if mask&(uint64(1)<<featureID) == 0 {
+		return nil
+	}
+	return c.values[featureID]
+}
+
+// cacheAt returns the cache of the object to change at epoch: c, the cache of the object, the
+// one to replace, and base, c if its values are those of epoch, nil if it is stale. It returns
+// false if the object is not at epoch, or c is of a newer epoch.
+func (o *CompactEStoreEObjectImpl) cacheAt(epoch uint64) (c, base *compactCache, ok bool) {
+	c = o.cache.Load()
+	if o.epoch.Load() != epoch {
+		return c, nil, false
+	}
+	switch {
+	case c == nil || c.epoch < epoch:
+		return c, nil, true
+	case c.epoch == epoch:
+		return c, c, true
+	}
+	return c, nil, false
+}
+
+// replace replaces c, the cache of the object, with a copy of base at epoch whose value of
+// featureID is changed by change: base is sealed first. When featureID has no slot in base, the
+// copy has a slot for each feature of the class of the object, so that the object caches all its
+// values in place in one block, or twice the slots of base if more, for a feature ID beyond its
+// class. It returns the value cached for featureID, and false if another writer replaced c
+// meanwhile.
+func (o *CompactEStoreEObjectImpl) replace(c, base *compactCache, epoch uint64, featureID int, value any, change compactChange) (any, bool) {
+	base.seal()
 	slots := 0
 	if change != compactUnset {
-		if n := len(c.slotsOf()); featureID >= n {
+		if n := len(base.slotsOf()); featureID >= n {
 			slots = max(o.EClass().GetFeatureCount(), 2*n)
 		}
 	}
-	result, cached := c.copyWith(featureID, value, change, slots)
-	return cached, o.cache.CompareAndSwap(c, result)
+	result, cached := base.copyWith(epoch, featureID, value, change, slots)
+	if base != nil || result == nil {
+		// in place of a cache of epoch: ClearCache, advancing the epoch meanwhile, drops result
+		return cached, o.cache.CompareAndSwap(c, result)
+	}
+	// in place of no cache, or of a stale one: unverified until the object is found at epoch
+	// after it is published
+	result.mask.Or(compactUnverified)
+	if !o.cache.CompareAndSwap(c, result) {
+		return cached, false
+	}
+	if o.epoch.Load() == epoch {
+		result.mask.And(^compactUnverified)
+	}
+	return cached, true
 }
 
 // slotsOf returns the slots of c, nil for none.
@@ -323,31 +379,35 @@ func (c *compactCache) slotsOf() []any {
 // setCached caches the value of featureID.
 func (o *CompactEStoreEObjectImpl) setCached(featureID int, value any) {
 	for {
-		c := o.cache.Load()
-		if _, added := c.add(featureID, value, true); added {
+		epoch := o.epoch.Load()
+		c, base, ok := o.cacheAt(epoch)
+		if !ok {
+			continue
+		}
+		if _, added := base.add(featureID, value, true); added {
 			return
 		}
-		if _, replaced := o.replace(c, featureID, value, compactSet); replaced {
+		if _, replaced := o.replace(c, base, epoch, featureID, value, compactSet); replaced {
 			return
 		}
 	}
 }
 
-// cacheIfAbsentAt caches the value of featureID unless one is cached, while the cache has epoch:
-// it returns the cached value, and false if the cache has another epoch.
+// cacheIfAbsentAt caches the value of featureID unless one is cached, while the object is at
+// epoch: it returns the cached value, and false if the object is at another epoch.
 func (o *CompactEStoreEObjectImpl) cacheIfAbsentAt(epoch uint64, featureID int, value any) (any, bool) {
 	for {
-		c := o.cache.Load()
-		if c.epochOf() != epoch {
+		c, base, ok := o.cacheAt(epoch)
+		if !ok {
 			return nil, false
 		}
-		if current, _ := c.get(featureID); current != nil {
+		if current, _ := base.get(featureID); current != nil {
 			return current, true
 		}
-		if current, added := c.add(featureID, value, false); added && current != nil {
+		if current, added := base.add(featureID, value, false); added && current != nil {
 			return current, true
 		}
-		if cached, replaced := o.replace(c, featureID, value, compactSetIfAbsent); replaced {
+		if cached, replaced := o.replace(c, base, epoch, featureID, value, compactSetIfAbsent); replaced {
 			return cached, true
 		}
 	}
@@ -356,27 +416,30 @@ func (o *CompactEStoreEObjectImpl) cacheIfAbsentAt(epoch uint64, featureID int, 
 // unsetCached removes the cached value of featureID.
 func (o *CompactEStoreEObjectImpl) unsetCached(featureID int) {
 	for {
-		c := o.cache.Load()
-		if _, cached := c.get(featureID); !cached {
+		epoch := o.epoch.Load()
+		c, base, ok := o.cacheAt(epoch)
+		if !ok {
+			continue
+		}
+		if _, cached := base.get(featureID); !cached {
 			return
 		}
-		if _, replaced := o.replace(c, featureID, nil, compactUnset); replaced {
+		if _, replaced := o.replace(c, base, epoch, featureID, nil, compactUnset); replaced {
 			return
 		}
 	}
 }
 
-// ClearCache clears all cached feature values from the dynamic compact cache. The cache is sealed
-// first: a value added to it meanwhile is cleared too. The empty cache has the next epoch, even when
-// nothing is cached: a value read from the store before the clear is not cached after it, by a
-// reader that missed the cache before (audit E02).
+// ClearCache clears all cached feature values from the dynamic compact cache. It advances the
+// epoch of the object first: the cached values are stale at once, and a value read from the store
+// before the clear is not cached after it, by a reader that missed the cache before (audit E02).
+// The stale cache is then dropped, unless replaced meanwhile: the object keeps no cache, nor
+// anything else, for its epoch.
 func (o *CompactEStoreEObjectImpl) ClearCache() {
+	epoch := o.epoch.Add(1)
 	for {
 		c := o.cache.Load()
-		if c != nil {
-			c.seal()
-		}
-		if o.cache.CompareAndSwap(c, emptyCache(c.epochOf()+1)) {
+		if c == nil || c.epoch >= epoch || o.cache.CompareAndSwap(c, nil) {
 			return
 		}
 	}

@@ -23,8 +23,8 @@ var unitializedContainer EObject = newEObjectImpl()
 type EStoreEObjectImpl struct {
 	CompactEStoreEObjectImpl
 	// config is the store and the cache flag of the object. It is never changed but replaced
-	// under mutex, after the cache: a value read with a configuration is cached only while the
-	// cache has its epoch.
+	// under mutex, with the epoch of the object: a value read with a configuration is cached only
+	// while the object is at the epoch it was read at.
 	config atomic.Pointer[eStoreEObjectConfig]
 	// mutex serializes the writers of the object, and is held by Lock while the object is
 	// encoded. Readers never take it.
@@ -38,7 +38,6 @@ type EStoreEObjectImpl struct {
 type eStoreEObjectConfig struct {
 	store EStore
 	cache bool
-	epoch uint64
 }
 
 func (c *eStoreEObjectConfig) getStore() EStore {
@@ -50,13 +49,6 @@ func (c *eStoreEObjectConfig) getStore() EStore {
 
 func (c *eStoreEObjectConfig) isCache() bool {
 	return c != nil && c.cache
-}
-
-func (c *eStoreEObjectConfig) getEpoch() uint64 {
-	if c == nil {
-		return 0
-	}
-	return c.epoch
 }
 
 func NewEStoreEObjectImpl(cache bool) *EStoreEObjectImpl {
@@ -95,21 +87,23 @@ func (o *EStoreEObjectImpl) GetEStore() EStore {
 // reconfigure sets the store and the cache flag of the object, and replaces its cached values
 // with the ones values returns from the current ones, which it returns. mutex must be held.
 func (o *EStoreEObjectImpl) reconfigure(store EStore, cache bool, values func(current []cachedFeatureValue) []cachedFeatureValue) []cachedFeatureValue {
-	next := &eStoreEObjectConfig{store: store, cache: cache, epoch: o.config.Load().getEpoch() + 1}
+	next := &eStoreEObjectConfig{store: store, cache: cache}
+	epoch := o.epoch.Load()
 	for {
-		c := o.cache.Load()
+		c, base, _ := o.cacheAt(epoch)
 		// sealed: a value cached in place meanwhile is in its values
-		c.seal()
-		current := c.featureValues()
-		replaced := emptyCache(next.epoch)
+		base.seal()
+		current := base.featureValues()
+		var replaced *compactCache
 		for _, v := range values(current) {
-			replaced = replaced.with(v.featureID, v.value)
+			replaced = replaced.with(epoch+1, v.featureID, v.value)
 		}
 		// unless a value read from the store was cached meanwhile
 		if o.cache.CompareAndSwap(c, replaced) {
-			// the cache of the new epoch first: from now on, a value read with the previous
-			// configuration fails to be cached
+			// the cache of the next epoch first, read at once; then the configuration, and the
+			// epoch: from now on, a value read with the previous configuration fails to be cached
 			o.config.Store(next)
+			o.epoch.Store(epoch + 1)
 			return current
 		}
 	}
@@ -196,13 +190,12 @@ func (o *EStoreEObjectImpl) IsCache() bool {
 	return o.config.Load().isCache()
 }
 
-// ClearCache clears the cached values. The cache gets a new epoch, with the configuration: a value
-// read from the store before the clear is not cached after it (audit E02).
+// ClearCache clears the cached values, as CompactEStoreEObjectImpl: a value read from the store
+// before the clear is not cached after it (audit E02). It holds mutex, as reconfigure.
 func (o *EStoreEObjectImpl) ClearCache() {
 	o.mutex.Lock()
 	defer o.mutex.Unlock()
-	config := o.config.Load()
-	o.reconfigure(config.getStore(), config.isCache(), func([]cachedFeatureValue) []cachedFeatureValue { return nil })
+	o.CompactEStoreEObjectImpl.ClearCache()
 }
 
 // the store is read without holding the object : the store may wait for another goroutine
@@ -225,6 +218,8 @@ func (o *EStoreEObjectImpl) EDynamicGet(dynamicFeatureID int) any {
 		return result
 	}
 	for {
+		// the epoch first: a configuration replaced after it advances it
+		epoch := o.epoch.Load()
 		config := o.config.Load()
 		// compute value
 		var result any
@@ -251,7 +246,7 @@ func (o *EStoreEObjectImpl) EDynamicGet(dynamicFeatureID int) any {
 			return result
 		}
 		// store value in properties, unless set meanwhile
-		if value, cached := o.cacheIfAbsentAt(config.getEpoch(), dynamicFeatureID, result); cached {
+		if value, cached := o.cacheIfAbsentAt(epoch, dynamicFeatureID, result); cached {
 			return value
 		}
 		// store or cache changed meanwhile: compute again

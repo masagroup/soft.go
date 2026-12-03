@@ -12,6 +12,9 @@ package ecore
 // EReferenceExt is the extension of the model object 'EReference'
 type EReferenceExt struct {
 	EReferenceImpl
+	// eOpposite is the opposite, in place of the field of EReferenceImpl: GetEOpposite resolves a
+	// proxy while other goroutines read it
+	eOpposite proxyReference[EReference]
 }
 
 func newEReferenceExt() *EReferenceExt {
@@ -34,4 +37,31 @@ func (eReference *EReferenceExt) GetEReferenceType() EClass {
 func (eReference *EReferenceExt) basicGetEReferenceType() EClass {
 	eReferenceType, _ := eReference.basicGetEType().(EClass)
 	return eReferenceType
+}
+
+// GetEOpposite returns the opposite, resolved when it is a proxy.
+func (eReference *EReferenceExt) GetEOpposite() EReference {
+	eOpposite, proxy, resolved := eReference.eOpposite.resolve(eReference.EResolveProxy)
+	if resolved && eReference.ENotificationRequired() {
+		eReference.ENotify(NewNotificationByFeatureID(eReference.AsEObject(), RESOLVE, EREFERENCE__EOPPOSITE, proxy, eOpposite, NO_INDEX))
+	}
+	return eOpposite
+}
+
+func (eReference *EReferenceExt) basicGetEOpposite() EReference {
+	return eReference.eOpposite.get()
+}
+
+func (eReference *EReferenceExt) SetEOpposite(newEOpposite EReference) {
+	oldEOpposite := eReference.eOpposite.set(newEOpposite)
+	if eReference.ENotificationRequired() {
+		eReference.ENotify(NewNotificationByFeatureID(eReference.AsEObject(), SET, EREFERENCE__EOPPOSITE, oldEOpposite, newEOpposite, NO_INDEX))
+	}
+}
+
+func (eReference *EReferenceExt) EIsSetFromID(featureID int) bool {
+	if featureID == EREFERENCE__EOPPOSITE {
+		return eReference.eOpposite.get() != nil
+	}
+	return eReference.EReferenceImpl.EIsSetFromID(featureID)
 }

@@ -248,7 +248,7 @@ func (ecoreFactoryImpl *EcoreFactoryImpl) CreateEFactoryFromContainer(eContainer
 }
 
 func (ecoreFactoryImpl *EcoreFactoryImpl) CreateEGenericType() EGenericType {
-	return newEGenericTypeImpl()
+	return newEGenericTypeExt()
 }
 
 func (ecoreFactoryImpl *EcoreFactoryImpl) CreateEObject() EObject {

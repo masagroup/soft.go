@@ -34,9 +34,23 @@ func (e *Encoder) EncodeResource() {
 		e.resource.GetErrors().Add(diagnostic)
 	}
 	if contents := e.resource.GetContents(); !contents.Empty() {
+		// a JSON document holds one root object: the roots after the first would be lost
+		// silently, the save fails instead
+		if size := contents.Size(); size > 1 {
+			e.errorFn(ecore.NewEDiagnosticImpl(
+				fmt.Sprintf("The resource has %d root objects: a JSON document holds one", size), e.location(), 0, 0))
+		}
 		object := contents.Get(0).(ecore.EObject)
 		e.encodeTopObject(object)
 	}
+}
+
+// location is the uri of the resource in the diagnostics, empty for a resource without uri
+func (e *Encoder) location() string {
+	if uri := e.resource.GetURI(); uri != nil {
+		return uri.String()
+	}
+	return ""
 }
 
 func (e *Encoder) EncodeObject(object ecore.EObject) (err error) {
@@ -54,11 +68,7 @@ func (e *Encoder) encodeTopObject(eObject ecore.EObject) {
 	e.encodeObject(eObject)
 	e.w.endObject()
 	if err := e.w.flush(); err != nil {
-		location := ""
-		if uri := e.resource.GetURI(); uri != nil {
-			location = uri.String()
-		}
-		e.errorFn(ecore.NewEDiagnosticImpl(err.Error(), location, 0, 0))
+		e.errorFn(ecore.NewEDiagnosticImpl(err.Error(), e.location(), 0, 0))
 	}
 }
 

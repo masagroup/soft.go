@@ -29,6 +29,14 @@ func (eReference *EReferenceExt) IsContainer() bool {
 	return opposite != nil && opposite.IsContainment()
 }
 
+// SetContainment sets whether the reference is a containment and invalidates the caches of the
+// containing class, as EMF's EReferenceImpl.setContainment: the class kept the reference in its
+// cross references (audit C04).
+func (eReference *EReferenceExt) SetContainment(newIsContainment bool) {
+	eReference.EReferenceImpl.SetContainment(newIsContainment)
+	eReference.setClassModified(ECLASS__EREFERENCES)
+}
+
 func (eReference *EReferenceExt) GetEReferenceType() EClass {
 	eReferenceType, _ := eReference.GetEType().(EClass)
 	return eReferenceType

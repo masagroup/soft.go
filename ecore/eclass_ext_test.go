@@ -507,3 +507,41 @@ func TestEClassExtOperationsConcurrentReaders(t *testing.T) {
 		}
 	}
 }
+
+// SetContainment and SetName of a feature invalidate the caches of its class, as EMF's
+// EReferenceImpl.setContainment and EStructuralFeatureImpl.setName: the class kept a reference made
+// a containment after a read as a cross reference, and found a renamed feature by its old name only
+// (audit C04).
+func TestEClassExt_FeatureChangesInvalidateCaches(t *testing.T) {
+	f := GetFactory()
+	c := f.CreateEClass()
+	c.SetName("C")
+	sub := f.CreateEClass()
+	sub.SetName("Sub")
+	sub.GetESuperTypes().Add(c)
+	d := f.CreateEClass()
+	d.SetName("D")
+	r := f.CreateEReferenceFromContainer(c)
+	r.SetName("ref")
+	r.SetEType(d)
+	a := f.CreateEAttributeFromContainer(c)
+	a.SetName("attr")
+	a.SetEType(GetPackage().GetEString())
+	for _, class := range []EClass{c, sub} {
+		require.Equal(t, 0, class.GetEContainmentFeatures().Size())
+		require.Equal(t, 1, class.GetECrossReferenceFeatures().Size())
+		require.Equal(t, 0, class.GetEAllContainments().Size())
+		require.Same(t, a, class.GetEStructuralFeatureFromName("attr"))
+	}
+
+	r.SetContainment(true)
+	a.SetName("renamed")
+	for _, class := range []EClass{c, sub} {
+		assert.Equal(t, 1, class.GetEContainmentFeatures().Size(), class.GetName())
+		assert.Equal(t, 0, class.GetECrossReferenceFeatures().Size(), class.GetName())
+		assert.Equal(t, 1, class.GetEAllContainments().Size(), class.GetName())
+		assert.Equal(t, 0, class.GetEAllCrossReferences().Size(), class.GetName())
+		assert.Same(t, a, class.GetEStructuralFeatureFromName("renamed"), class.GetName())
+		assert.Nil(t, class.GetEStructuralFeatureFromName("attr"), class.GetName())
+	}
+}

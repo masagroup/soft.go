@@ -593,17 +593,39 @@ func (r *EResourceImpl) Save() {
 	r.SaveWithOptions(nil)
 }
 
+// SaveWithOptions saves the resource to its uri. The codec is found before the writer is created,
+// and a writer that can abort (the writer of a file) is aborted when the save fails: a failed save
+// leaves the previous content of a file in place.
 func (r *EResourceImpl) SaveWithOptions(options map[string]any) {
 	uriConverter := r.getURIConverter()
 	if uriConverter != nil && r.uri != nil {
+		if r.GetCodecRegistry().GetCodec(r.uri) == nil {
+			errors := r.GetErrors()
+			errors.Clear()
+			errors.Add(NewEDiagnosticImpl(codecNotFoundMessage(r.uri), r.uriString(), 0, 0))
+			return
+		}
 		w, err := uriConverter.CreateWriter(r.uri)
 		if err != nil {
 			errors := r.GetErrors()
 			errors.Clear()
 			errors.Add(NewEDiagnosticImpl("Unable to create writer for '"+r.uri.String()+"' :"+err.Error(), r.uri.String(), 0, 0))
 		} else if w != nil {
+			aborter, _ := w.(writerAborter)
+			saved := false
+			defer func() {
+				// a save that panics does not replace the content either
+				if !saved && aborter != nil {
+					_ = aborter.Abort()
+				}
+			}()
 			r.SaveWithWriter(w, options)
-			if err := w.Close(); err != nil {
+			saved = true
+			if aborter != nil && !r.GetErrors().Empty() {
+				if err := aborter.Abort(); err != nil {
+					r.GetErrors().Add(NewEDiagnosticImpl("Unable to abort writer for '"+r.uri.String()+"' :"+err.Error(), r.uri.String(), 0, 0))
+				}
+			} else if err := w.Close(); err != nil {
 				r.GetErrors().Add(NewEDiagnosticImpl("Unable to close writer for '"+r.uri.String()+"' :"+err.Error(), r.uri.String(), 0, 0))
 			}
 		}

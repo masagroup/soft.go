@@ -40,14 +40,16 @@ func (fuh *FileURIHandler) CreateReader(uri *URI) (io.ReadCloser, error) {
 	return f, nil
 }
 
+// CreateWriter returns a writer of the file of uri that replaces the file when it is closed: the
+// file keeps its content until then, and for ever if the writer is aborted (a failed save)
 func (fuh *FileURIHandler) CreateWriter(uri *URI) (io.WriteCloser, error) {
 	name, err := fileName(uri)
 	if err != nil {
 		return nil, err
 	}
-	f, err := os.Create(name)
+	w, err := newAtomicFileWriter(name)
 	if err != nil {
 		return nil, err
 	}
-	return f, nil
+	return w, nil
 }

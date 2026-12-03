@@ -18,6 +18,11 @@ const (
 	OPTION_ID_ATTRIBUTE        = "ID_ATTRIBUTE"       // if true, save id attribute of the object
 	OPTION_NAMESPACE_ATTRIBUTE = "NAMESPACE_ATTIBUTE" // if true, namespaces informations are encoded
 	OPTION_MAX_DEPTH           = "MAX_DEPTH"          // int, the maximum nesting of the objects a decoder reads (DefaultMaxDepth)
+	// decode: if true, a package that is not in the package registry is only looked up in the resources
+	// already in the resource set, never loaded from the uri the input names. By default the decoder
+	// loads it, as EMF does: set it when the input is not trusted, so that the input cannot choose which
+	// file or uri the resource set opens.
+	OPTION_NO_PACKAGE_LOADING = "NO_PACKAGE_LOADING"
 )
 
 // DefaultMaxDepth is the maximum nesting of the objects the decoder reads when OPTION_MAX_DEPTH is

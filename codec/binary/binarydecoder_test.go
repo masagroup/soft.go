@@ -966,3 +966,53 @@ func TestBinaryDecoder_ManyToManyOrder(t *testing.T) {
 	require.True(t, decoded.GetErrors().Empty(), diagnosticError(decoded.GetErrors()))
 	assert.Equal(t, before, m.describe(decoded.GetContents().Get(0).(ecore.EObject)))
 }
+
+// encodeShop returns the bytes of testdata/shop.bin, a shop whose package testdata/shop.ecore is in no
+// registry: the stream names the package by its uri
+func encodeShop(t *testing.T) []byte {
+	eResourceSet := ecore.NewEResourceSetImpl()
+	ePackageResource := eResourceSet.GetResource(ecore.NewURI("testdata/shop.ecore"), true)
+	require.True(t, ePackageResource.GetErrors().Empty(), diagnosticError(ePackageResource.GetErrors()))
+	ePackage := ePackageResource.GetContents().Get(0).(ecore.EPackage)
+	eShopClass := ePackage.GetEClassifier("Shop").(ecore.EClass)
+	eResource := eResourceSet.CreateResource(ecore.NewURI("testdata/shop.bin"))
+	eResource.GetContents().Add(ePackage.GetEFactoryInstance().Create(eShopClass))
+	var buffer bytes.Buffer
+	NewEncoder(eResource, &buffer, nil).EncodeResource()
+	require.True(t, eResource.GetErrors().Empty(), diagnosticError(eResource.GetErrors()))
+	return buffer.Bytes()
+}
+
+// decodeShop decodes data in testdata/shop.bin of eResourceSet and returns the resource
+func decodeShop(eResourceSet ecore.EResourceSet, data []byte, options map[string]any) ecore.EResource {
+	eResource := eResourceSet.CreateResource(ecore.NewURI("testdata/shop.bin"))
+	NewDecoder(eResource, bytes.NewReader(data), options).DecodeResource()
+	return eResource
+}
+
+// a package in no registry is loaded from the uri the input names, unless OPTION_NO_PACKAGE_LOADING is
+// set: then only a package already in the resource set is found (audit G13)
+func TestBinaryDecoder_NoPackageLoading(t *testing.T) {
+	data := encodeShop(t)
+
+	// default: the package is loaded
+	eResourceSet := ecore.NewEResourceSetImpl()
+	eResource := decodeShop(eResourceSet, data, nil)
+	require.True(t, eResource.GetErrors().Empty(), diagnosticError(eResource.GetErrors()))
+	assert.Equal(t, "Shop", eResource.GetContents().Get(0).(ecore.EObject).EClass().GetName())
+	assert.NotNil(t, eResourceSet.GetResource(ecore.NewURI("testdata/shop.ecore"), false))
+
+	// the option: the package is not loaded
+	eResourceSet = ecore.NewEResourceSetImpl()
+	eResource = decodeShop(eResourceSet, data, map[string]any{OPTION_NO_PACKAGE_LOADING: true})
+	require.False(t, eResource.GetErrors().Empty())
+	assert.Contains(t, eResource.GetErrors().Get(0).(ecore.EDiagnostic).GetMessage(), "unable to find package")
+	assert.Nil(t, eResourceSet.GetResource(ecore.NewURI("testdata/shop.ecore"), false))
+
+	// the option and the package already in the resource set: it is found
+	eResourceSet = ecore.NewEResourceSetImpl()
+	ePackageResource := eResourceSet.GetResource(ecore.NewURI("testdata/shop.ecore"), true)
+	eResource = decodeShop(eResourceSet, data, map[string]any{OPTION_NO_PACKAGE_LOADING: true})
+	require.True(t, eResource.GetErrors().Empty(), diagnosticError(eResource.GetErrors()))
+	assert.Equal(t, ePackageResource.GetContents().Get(0), eResource.GetContents().Get(0).(ecore.EObject).EClass().GetEPackage())
+}

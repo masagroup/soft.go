@@ -1323,8 +1323,8 @@ func (d *Decoder) decodeTableFeature(table *sqlTable, tableFeature *sqlFeatureSc
 	} else if !exists {
 		return setters, nil
 	}
-	column := sqlEscapeIdentifier(table.columns[len(table.columns)-1].columnName)
-	query := table.selectQuery([]string{table.keyName(), column}, "", table.keyName()+" ASC, idx ASC")
+	column := table.columns[len(table.columns)-1].columnName
+	query := table.selectQuery([]string{table.key.columnName, column}, "", table.keyName()+" ASC, idx ASC")
 	feature := tableFeature.feature
 	values := []any{}
 	var id int64 = -1

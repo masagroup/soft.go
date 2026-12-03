@@ -177,13 +177,12 @@ func (t *sqlTable) createQuery() string {
 		if t.createIfNotExists {
 			tableQuery.WriteString("IF NOT EXISTS ")
 		}
-		tableQuery.WriteString("\"idx_")
-		tableQuery.WriteString(t.name)
+		indexName := "idx_" + t.name
 		for _, c := range index {
-			tableQuery.WriteString("_")
-			tableQuery.WriteString(c.columnName)
+			indexName += "_" + c.columnName
 		}
-		tableQuery.WriteString("\" ON ")
+		tableQuery.WriteString(sqlEscapeIdentifier(indexName))
+		tableQuery.WriteString(" ON ")
 		tableQuery.WriteString(sqlEscapeIdentifier(t.name))
 		tableQuery.WriteString("(")
 		for i, c := range index {
@@ -504,14 +503,23 @@ func (s *sqlSchema) getOrComputeClassSchema(eClass ecore.EClass) *sqlClassSchema
 		// register class data now to handle correctly cycles references
 		s.classSchemaMap[eClass] = classSchema
 
+		// the column of a feature in the class table, which is not the key column
+		classColumnName := func(eFeature ecore.EStructuralFeature) string {
+			return featureColumnName(eFeature, classTable.key.columnName)
+		}
+		// the value column of a feature table, which is not its key or idx column
+		tableColumnName := func(eFeature ecore.EStructuralFeature) string {
+			return featureColumnName(eFeature, classTable.key.columnName, "idx")
+		}
+
 		newFeatureReferenceColumn := func(featureSchema *sqlFeatureSchema, eFeature ecore.EStructuralFeature, table *sqlTable) {
-			column := newSqlReferenceColumn(table, withSqlColumnName(eFeature.GetName()))
+			column := newSqlReferenceColumn(table, withSqlColumnName(classColumnName(eFeature)))
 			classTable.addColumn(column)
 			featureSchema.column = column
 		}
 
 		newFeatureAttributeColumn := func(featureSchema *sqlFeatureSchema, eFeature ecore.EStructuralFeature, columnType string) {
-			column := newSqlAttributeColumn(eFeature.GetName(), columnType)
+			column := newSqlAttributeColumn(classColumnName(eFeature), columnType)
 			classTable.addColumn(column)
 			featureSchema.column = column
 		}
@@ -552,7 +560,7 @@ func (s *sqlSchema) getOrComputeClassSchema(eClass ecore.EClass) *sqlClassSchema
 				newFeatureTable(featureSchema, eFeature,
 					newSqlReferenceColumn(classTable),
 					newSqlAttributeColumn("idx", "REAL"),
-					newSqlReferenceColumn(referenceSchema.table, withSqlColumnName(eFeature.GetName())),
+					newSqlReferenceColumn(referenceSchema.table, withSqlColumnName(tableColumnName(eFeature))),
 				)
 			case sfkObjectReferenceList:
 				newFeatureTable(featureSchema, eFeature,
@@ -574,7 +582,7 @@ func (s *sqlSchema) getOrComputeClassSchema(eClass ecore.EClass) *sqlClassSchema
 				newFeatureTable(featureSchema, eFeature,
 					newSqlReferenceColumn(classTable),
 					newSqlAttributeColumn("idx", "REAL"),
-					newSqlAttributeColumn(eFeature.GetName(), "TEXT"),
+					newSqlAttributeColumn(tableColumnName(eFeature), "TEXT"),
 				)
 			}
 		}
@@ -582,45 +590,22 @@ func (s *sqlSchema) getOrComputeClassSchema(eClass ecore.EClass) *sqlClassSchema
 	return classSchema
 }
 
-var sqliteKeywWords = []string{
-	"ABORT", "ACTION", "ADD", "AFTER", "ALL", "ALTER", "ALWAYS", "ANALYZE", "AND", "AS", "ASC", "ATTACH",
-	"AUTOINCREMENT", "BEFORE", "BEGIN", "BETWEEN", "BY", "CASCADE", "CASE", "CAST", "CHECK", "COLLATE",
-	"COLUMN", "COMMIT", "CONFLICT", "CONSTRAINT", "CREATE", "CROSS", "CURRENT", "CURRENT_DATE",
-	"CURRENT_TIME", "CURRENT_TIMESTAMP", "DATABASE", "DEFAULT", "DEFERRABLE", "DEFERRED", "DELETE",
-	"DESC", "DETACH", "DISTINCT", "DO", "DROP", "EACH", "ELSE", "END", "ESCAPE", "EXCEPT", "EXCLUDE",
-	"EXCLUSIVE", "EXISTS", "EXPLAIN", "FAIL", "FILTER", "FIRST", "FOLLOWING", "FOR", "FOREIGN", "FROM",
-	"FULL", "GENERATED", "GLOB", "GROUP", "GROUPS", "HAVING", "IF", "IGNORE", "IMMEDIATE", "IN", "INDEX",
-	"INDEXED", "INITIALLY", "INNER", "INSERT", "INSTEAD", "INTERSECT", "INTO", "IS", "ISNULL", "JOIN",
-	"KEY", "LAST", "LEFT", "LIKE", "LIMIT", "MATCH", "MATERIALIZED", "NATURAL", "NO", "NOT", "NOTHING",
-	"NOTNULL", "NULL", "NULLS", "OF", "OFFSET", "ON", "OR", "ORDER", "OTHERS", "OUTER", "OVER", "PARTITION",
-	"PLAN", "PRAGMA", "PRECEDING", "PRIMARY", "QUERY", "RAISE", "RANGE", "RECURSIVE", "REFERENCES", "REGEXP",
-	"REINDEX", "RELEASE", "RENAME", "REPLACE", "RESTRICT", "RETURNING", "RIGHT", "ROLLBACK", "ROW", "ROWS", "SAVEPOINT",
-	"SELECT", "SET", "TABLE", "TEMP", "TEMPORARY", "THEN", "TIES", "TO", "TRANSACTION", "TRIGGER", "UNBOUNDED", "UNION",
-	"UNIQUE", "UPDATE", "USING", "VACUUM", "VALUES", "VIEW", "VIRTUAL", "WHEN", "WHERE", "WINDOW", "WITH", "WITHOUT",
+// featureColumnName returns the name of the column of eFeature in a table with the technical
+// columns: its name, or its name after a '.' if it is one of them, compared without case as
+// SQLite does. Such a feature could not be encoded (duplicate column name): the databases
+// written before have the name of the feature.
+func featureColumnName(eFeature ecore.EStructuralFeature, technical ...string) string {
+	name := eFeature.GetName()
+	for _, technicalName := range technical {
+		if strings.EqualFold(name, technicalName) {
+			return "." + name
+		}
+	}
+	return name
 }
 
-var sqliteKeyWordsAsSet = func() (result map[string]struct{}) {
-	result = map[string]struct{}{}
-	for _, keyword := range sqliteKeywWords {
-		result[keyword] = struct{}{}
-	}
-	return
-}()
-
-func isSqliteKeyWord(k string) bool {
-	if _, isKeyWord := sqliteKeyWordsAsSet[k]; isKeyWord {
-		return true
-	}
-	if _, isKeyWord := sqliteKeyWordsAsSet[strings.ToUpper(k)]; isKeyWord {
-		return true
-	}
-	return false
-}
-
+// sqlEscapeIdentifier returns id as an SQL identifier: always quoted, with its '"' doubled, as
+// the names of the tables and columns come from the model and may be any string
 func sqlEscapeIdentifier(id string) string {
-	// '.' starts the names of the common tables, and separates the parts of the qualified ones
-	if strings.Contains(id, ".") || isSqliteKeyWord(id) {
-		return "\"" + id + "\""
-	}
-	return id
+	return "\"" + strings.ReplaceAll(id, "\"", "\"\"") + "\""
 }

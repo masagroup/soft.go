@@ -152,7 +152,14 @@ func TestCompactEObject_EAdapters(t *testing.T) {
 	adapters := o.EAdapters()
 	assert.NotNil(t, adapters)
 	assert.Equal(t, adapters, o.EBasicAdapters())
+	// as EMF, an empty adapter list is no adapter (audit A10)
+	assert.False(t, o.EBasicHasAdapters())
+
+	adapter := NewEContentAdapter()
+	adapters.Add(adapter)
 	assert.True(t, o.EBasicHasAdapters())
+	adapters.Remove(adapter)
+	assert.False(t, o.EBasicHasAdapters())
 }
 
 func TestCompactEObject_EProxy(t *testing.T) {

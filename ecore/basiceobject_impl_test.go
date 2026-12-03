@@ -101,3 +101,22 @@ func TestBasicEObjectImpl_ECrossReferences_Derived(t *testing.T) {
 	}
 	assert.Equal(t, map[EStructuralFeature]EObject{m.favorites: favorite, m.featured: featured}, references)
 }
+
+func TestBasicEObjectImpl_EBasicHasAdapters(t *testing.T) {
+	// as EMF, an empty adapter list, created by a mere read, is no adapter: no notification is
+	// required (audit A10)
+	o := NewDynamicEObjectImpl()
+	assert.False(t, o.EBasicHasAdapters())
+	assert.False(t, o.EAdapters().Contains(nil))
+	assert.False(t, o.EBasicHasAdapters())
+	assert.False(t, o.ENotificationRequired())
+
+	adapter := NewEContentAdapter()
+	o.EAdapters().Add(adapter)
+	assert.True(t, o.EBasicHasAdapters())
+	assert.True(t, o.ENotificationRequired())
+
+	o.EAdapters().Remove(adapter)
+	assert.False(t, o.EBasicHasAdapters())
+	assert.False(t, o.ENotificationRequired())
+}

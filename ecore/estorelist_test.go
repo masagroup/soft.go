@@ -852,7 +852,7 @@ func TestEStoreList_Contains(t *testing.T) {
 		mock.AssertExpectationsForObjects(t, mockOwner, mockReference, mockStore, mockObject, mockOpposite)
 
 		mockStore.EXPECT().Contains(mockOwner, mockReference, mockResolved).Return(false).Once()
-		mockStore.EXPECT().Get(mockOwner, mockReference, 0).Return(mockObject).Once()
+		mockStore.EXPECT().ToArray(mockOwner, mockReference).Return([]any{mockObject}).Once()
 		mockObject.EXPECT().EIsProxy().Return(true).Once()
 		mockOwner.EXPECT().EResolveProxy(mockObject).Return(mockResolved).Once()
 		assert.True(t, list.Contains(mockResolved))
@@ -894,11 +894,16 @@ func TestEStoreList_IndexOf(t *testing.T) {
 		mock.AssertExpectationsForObjects(t, mockOwner, mockReference, mockStore, mockObject, mockOpposite)
 
 		mockStore.EXPECT().IndexOf(mockOwner, mockReference, mockResolved).Return(-1).Once()
-		mockStore.EXPECT().Size(mockOwner, mockReference).Return(1)
-		mockStore.EXPECT().Get(mockOwner, mockReference, 0).Return(mockObject).Once()
+		mockStore.EXPECT().ToArray(mockOwner, mockReference).Return([]any{mockObject}).Once()
 		mockObject.EXPECT().EIsProxy().Return(true).Once()
 		mockOwner.EXPECT().EResolveProxy(mockObject).Return(mockResolved).Once()
 		assert.Equal(t, 0, list.IndexOf(mockResolved))
+
+		// an element which is not an object cannot be a resolution: no read of the values
+		mockStore.EXPECT().IndexOf(mockOwner, mockReference, "a").Return(-1).Once()
+		assert.Equal(t, -1, list.IndexOf("a"))
+		mockStore.EXPECT().Contains(mockOwner, mockReference, "a").Return(false).Once()
+		assert.False(t, list.Contains("a"))
 	}
 }
 

@@ -76,6 +76,8 @@ type Decoder struct {
 	enumLiterals []string
 	depth        int
 	maxDepth     int
+	// whether a package missing from the registry may be loaded from the uri the input names
+	loadPackages bool
 	// whether the objects decoded may be in a containment cycle (see decodeReferencedObject)
 	containmentToCheck bool
 }
@@ -90,6 +92,7 @@ func NewDecoder(resource ecore.EResource, r io.Reader, options map[string]any) *
 		packageData:  []*binaryDecoderPackageData{},
 		enumLiterals: []string{},
 		maxDepth:     DefaultMaxDepth,
+		loadPackages: options[OPTION_NO_PACKAGE_LOADING] != true,
 	}
 	d.input, _ = r.(lenScanner)
 	if uri := resource.GetURI(); uri != nil {
@@ -856,7 +859,7 @@ func (d *Decoder) decodePackage() (*binaryDecoderPackageData, error) {
 		}
 		ePackage := packageRegistry.GetPackage(nsURI)
 		if ePackage == nil && resourceSet != nil && uri != nil {
-			ePackage, _ = resourceSet.GetEObject(uri, true).(ecore.EPackage)
+			ePackage, _ = resourceSet.GetEObject(uri, d.loadPackages).(ecore.EPackage)
 		}
 		if ePackage == nil {
 			return nil, fmt.Errorf("unable to find package '%s'", nsURI)

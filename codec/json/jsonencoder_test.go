@@ -163,3 +163,104 @@ func TestJSONEncoder_SeveralRoots(t *testing.T) {
 	require.Equal(t, 1, eResource.GetErrors().Size())
 	assert.Contains(t, diagnosticError(eResource.GetErrors()), "2 root objects")
 }
+
+// newChainResource returns a resource holding a chain of depth Node objects, each one containing
+// the next by the single containment "child" or by the list containment "children"
+func newChainResource(t *testing.T, depth int, many bool) ecore.EResource {
+	f := ecore.GetFactory()
+	ePackage := f.CreateEPackage()
+	ePackage.SetName("chain")
+	ePackage.SetNsURI("http://chain")
+	ePackage.SetEFactoryInstance(f.CreateEFactory())
+	eNode := f.CreateEClass()
+	eNode.SetName("Node")
+	ePackage.GetEClassifiers().Add(eNode)
+	eReference := f.CreateEReference()
+	eReference.SetName("child")
+	eReference.SetContainment(true)
+	eReference.SetEType(eNode)
+	if many {
+		eReference.SetName("children")
+		eReference.SetUpperBound(ecore.UNBOUNDED_MULTIPLICITY)
+	}
+	eNode.GetEStructuralFeatures().Add(eReference)
+
+	// built from the leaf: attaching a child to an object in no resource is cheap
+	var eChild ecore.EObject
+	for range depth {
+		eObject := ePackage.GetEFactoryInstance().Create(eNode)
+		if eChild != nil {
+			if many {
+				eObject.EGet(eReference).(ecore.EList).Add(eChild)
+			} else {
+				eObject.ESet(eReference, eChild)
+			}
+		}
+		eChild = eObject
+	}
+	eResourceSet := ecore.NewEResourceSetImpl()
+	eResourceSet.GetPackageRegistry().RegisterPackage(ePackage)
+	eResource := eResourceSet.CreateResource(ecore.NewURI("file:///chain.json"))
+	eResource.GetContents().Add(eChild)
+	return eResource
+}
+
+// a model nested deeper than encoding/json reads is reported instead of written unreadable (audit G10):
+// each single containment nests one JSON object, each list containment an array and an object
+func TestJSONEncoder_MaxDepth(t *testing.T) {
+	for _, test := range []struct {
+		readable int // the deepest chain read back
+		many     bool
+	}{{maxDepth, false}, {maxDepth / 2, true}} {
+		eResource := newChainResource(t, test.readable, test.many)
+		data := encode(t, eResource, nil)
+		eDecoded := eResource.GetResourceSet().CreateResource(ecore.NewURI("file:///decoded.json"))
+		decode(eDecoded, string(data), nil)
+		require.True(t, eDecoded.GetErrors().Empty(), diagnosticError(eDecoded.GetErrors()))
+
+		// one more level
+		eResource = newChainResource(t, test.readable+1, test.many)
+		var buffer bytes.Buffer
+		NewEncoder(eResource, &buffer, nil).EncodeResource()
+		require.Equal(t, 1, eResource.GetErrors().Size())
+		assert.Contains(t, diagnosticError(eResource.GetErrors()), "nested deeper than")
+
+		err := NewEncoder(eResource, &buffer, nil).EncodeObject(eResource.GetContents().Get(0).(ecore.EObject))
+		require.Error(t, err)
+	}
+}
+
+// a reference to an object in no resource and without id is a dangling reference: an error of the
+// save and no reference, as the XML codec reports it (audit G11)
+func TestJSONEncoder_DanglingReference(t *testing.T) {
+	f := ecore.GetFactory()
+	ePackage := f.CreateEPackage()
+	ePackage.SetName("graph")
+	ePackage.SetNsURI("http://graph")
+	ePackage.SetEFactoryInstance(f.CreateEFactory())
+	eNode := f.CreateEClass()
+	eNode.SetName("Node")
+	ePackage.GetEClassifiers().Add(eNode)
+	eTarget := f.CreateEReference()
+	eTarget.SetName("target")
+	eTarget.SetEType(eNode)
+	eNode.GetEStructuralFeatures().Add(eTarget)
+	eTargets := f.CreateEReference()
+	eTargets.SetName("targets")
+	eTargets.SetEType(eNode)
+	eTargets.SetUpperBound(ecore.UNBOUNDED_MULTIPLICITY)
+	eNode.GetEStructuralFeatures().Add(eTargets)
+
+	eRoot := ePackage.GetEFactoryInstance().Create(eNode)
+	eDangling := ePackage.GetEFactoryInstance().Create(eNode)
+	eRoot.ESet(eTarget, eDangling)
+	eRoot.EGet(eTargets).(ecore.EList).Add(eDangling)
+	eResource := ecore.NewEResourceSetImpl().CreateResource(ecore.NewURI("file:///graph.json"))
+	eResource.GetContents().Add(eRoot)
+
+	var buffer bytes.Buffer
+	NewEncoder(eResource, &buffer, nil).EncodeResource()
+	require.Equal(t, 2, eResource.GetErrors().Size())
+	assert.Contains(t, diagnosticError(eResource.GetErrors()), "is not contained in a resource")
+	assert.Equal(t, `{"eClass":"http://graph#//Node","targets":[]}`, buffer.String())
+}

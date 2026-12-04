@@ -472,17 +472,8 @@ func (e *Encoder) relativizeURI(uri *ecore.URI) *ecore.URI {
 func (e *Encoder) newPackageData(ePackage ecore.EPackage) *binaryEncoderPackageData {
 	return &binaryEncoderPackageData{
 		id:        len(e.packageDataMap),
-		classData: make([]*binaryEncoderClassData, ePackage.GetEClassifiers().Size()),
+		classData: make([]*binaryEncoderClassData, 0, ePackage.GetEClassifiers().Size()),
 	}
-}
-
-func (e *Encoder) newClassID(ePackageData *binaryEncoderPackageData) int {
-	for i, c := range ePackageData.classData {
-		if c == nil {
-			return i
-		}
-	}
-	return -1
 }
 
 func (e *Encoder) newClassData(eClass ecore.EClass) (*binaryEncoderClassData, error) {
@@ -493,10 +484,11 @@ func (e *Encoder) newClassData(eClass ecore.EClass) (*binaryEncoderClassData, er
 	}
 	eClassData := &binaryEncoderClassData{
 		packageID:   ePackageData.id,
-		id:          e.newClassID(ePackageData),
+		id:          len(ePackageData.classData),
 		featureData: make([]*binaryEncoderFeatureData, 0, eFeatures.Size()),
 	}
-	ePackageData.classData[eClassData.id] = eClassData
+	// the table grows: a class added to the package after its first encoding gets the next id
+	ePackageData.classData = append(ePackageData.classData, eClassData)
 	for it := eFeatures.Iterator(); it.HasNext(); {
 		eFeature := it.Next().(ecore.EStructuralFeature)
 		eClassData.featureData = append(eClassData.featureData, e.newFeatureData(eFeature))

@@ -23,7 +23,21 @@ type jsonWriter struct {
 	buffer   []byte
 	first    []bool // per open object or array: no element written yet
 	afterKey bool   // a key was written, its value follows without separator
+	tooDeep  bool   // an object or array was opened deeper than maxDepth
 	err      error
+}
+
+// maxDepth is the deepest nesting of objects and arrays encoding/json reads (its scanner's
+// maxNestingDepth): the decoder relies on that limit against a stack overflow, so the encoder does
+// not write deeper.
+const maxDepth = 10000
+
+// open notes an object or array opened at the current depth.
+func (w *jsonWriter) open() {
+	w.first = append(w.first, true)
+	if len(w.first) > maxDepth {
+		w.tooDeep = true
+	}
 }
 
 func newJSONWriter(w io.Writer) *jsonWriter {
@@ -60,7 +74,7 @@ func (w *jsonWriter) separate() {
 func (w *jsonWriter) beginObject() {
 	w.separate()
 	w.writeByte('{')
-	w.first = append(w.first, true)
+	w.open()
 }
 
 func (w *jsonWriter) endObject() {
@@ -71,7 +85,7 @@ func (w *jsonWriter) endObject() {
 func (w *jsonWriter) beginArray() {
 	w.separate()
 	w.writeByte('[')
-	w.first = append(w.first, true)
+	w.open()
 }
 
 func (w *jsonWriter) endArray() {

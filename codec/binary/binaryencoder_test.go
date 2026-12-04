@@ -175,3 +175,38 @@ func TestBinaryEncoder_AllTypes(t *testing.T) {
 	assert.Nil(t, err)
 	assert.Equal(t, bytes, w.Bytes())
 }
+
+// a class added to a package after the encoder wrote a first class of that package gets its own id
+// (audit G12)
+func TestBinaryEncoder_ClassAddedAfterFirstEncoding(t *testing.T) {
+	f := ecore.GetFactory()
+	ePackage := f.CreateEPackage()
+	ePackage.SetName("growing")
+	ePackage.SetNsURI("http://growing")
+	ePackage.SetEFactoryInstance(f.CreateEFactory())
+	newClass := func(name string) ecore.EClass {
+		eClass := f.CreateEClass()
+		eClass.SetName(name)
+		ePackage.GetEClassifiers().Add(eClass)
+		return eClass
+	}
+	eClassA := newClass("A")
+	ecore.GetPackageRegistry().RegisterPackage(ePackage)
+	t.Cleanup(func() { ecore.GetPackageRegistry().UnregisterPackage(ePackage) })
+
+	eResource := ecore.NewEResourceSetImpl().CreateResource(ecore.NewURI("file:///growing.bin"))
+	var buffer bytes.Buffer
+	encoder := NewEncoder(eResource, &buffer, nil)
+	require.NoError(t, encoder.EncodeObject(ePackage.GetEFactoryInstance().Create(eClassA)))
+
+	eClassB := newClass("B")
+	require.NoError(t, encoder.EncodeObject(ePackage.GetEFactoryInstance().Create(eClassB)))
+
+	decoder := NewDecoder(eResource, &buffer, nil)
+	eObjectA, err := decoder.DecodeObject()
+	require.NoError(t, err)
+	assert.Equal(t, eClassA, eObjectA.EClass())
+	eObjectB, err := decoder.DecodeObject()
+	require.NoError(t, err)
+	assert.Equal(t, eClassB, eObjectB.EClass())
+}

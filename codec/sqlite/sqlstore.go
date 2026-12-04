@@ -562,16 +562,15 @@ func NewStore(
 					return nil, err
 				}
 
-				// create connection pool
+				// backup src db to dst db, on a connection of the pool
 				connDst, err := connPool.Take(context.Background())
 				if err != nil {
-					return nil, err
+					return nil, errors.Join(err, connPool.Close())
 				}
-				defer connPool.Put(connDst)
-
-				// backup src db to dst db
-				if err := backupDB(connDst, connSrc); err != nil {
-					return nil, err
+				err = backupDB(connDst, connSrc)
+				connPool.Put(connDst)
+				if err != nil {
+					return nil, errors.Join(err, connPool.Close())
 				}
 
 				return connPool, nil
@@ -657,15 +656,13 @@ func newSQLStore(
 	inMemoryDatabase := false
 	if options != nil {
 		objectIDName, _ = options[OPTION_OBJECT_ID].(string)
-		if v, isVersion := options[OPTION_CODEC_VERSION].(int64); isVersion {
+		if v, isVersion := optionCodecVersion(options); isVersion {
 			codecVersion = v
 		}
 		if m, isSQLIDManager := options[OPTION_SQL_ID_MANAGER].(StoreIDManager); isSQLIDManager {
 			sqlIDManager = m
 		}
-		if l, isLogger := options[OPTION_LOGGER]; isLogger {
-			logger = l.(*zap.Logger)
-		}
+		logger = optionLogger(options)
 		if b, isBool := options[OPTION_KEEP_DEFAULTS].(bool); isBool {
 			isKeepDefaults = b
 		}
@@ -710,6 +707,12 @@ func newSQLStore(
 
 	// ants promise pool
 	antsPool, _ := ants.NewPool(math.MaxInt32, ants.WithExpiryDuration(5*time.Second), ants.WithLogger(&zapLogger{logger.Named("ants")}))
+	defer func() {
+		// its purge goroutines stay until it is released
+		if err != nil {
+			antsPool.Release()
+		}
+	}()
 	promisePool := newAntsPromisePool(antsPool)
 
 	// create sql base
@@ -1700,11 +1703,13 @@ func (s *Store) doIsSet(object ecore.EObject, feature ecore.EStructuralFeature) 
 	return false, nil
 }
 
+// UnSet is executed in the background, as a Set without result: its caller may hold the lock of
+// object, which the writer may need to encode it (audit I11)
 func (s *Store) UnSet(object ecore.EObject, feature ecore.EStructuralFeature) {
 	_, _ = s.execute(
 		newOperation("UnSet", operationWrite, object, feature, -1, nil, func() (any, error) {
 			return s.doUnSet(object, feature)
-		}, withWait()))
+		}))
 }
 
 func (s *Store) doUnSet(object ecore.EObject, feature ecore.EStructuralFeature) (any, error) {
@@ -1911,8 +1916,12 @@ func (s *Store) doContains(object ecore.EObject, feature ecore.EStructuralFeatur
 		return false, err
 	}
 
+	featureTable, err := s.getManyFeatureTable(featureSchema)
+	if err != nil {
+		return false, err
+	}
+
 	var rowid int64
-	featureTable := featureSchema.table
 	if err := s.executeQuery(
 		s.getManyQueries(featureTable).getContainsQuery(),
 		&sqlitex.ExecOptions{
@@ -1941,7 +1950,10 @@ func (s *Store) doIndexOf(object ecore.EObject, feature ecore.EStructuralFeature
 	if err != nil {
 		return -1, err
 	}
-	featureTable := featureSchema.table
+	featureTable, err := s.getManyFeatureTable(featureSchema)
+	if err != nil {
+		return -1, err
+	}
 
 	// compute parameters
 	encoded, isEncoded, err := s.encodeLookupValue(featureSchema, value)
@@ -2596,11 +2608,21 @@ func (mi moveIndexes) String() string {
 	return fmt.Sprintf("{ sourceIndex : %v, targetIndex %v}", mi.sourceIndex, mi.targetIndex)
 }
 
+// Move waits for the writer only when its result is needed: its caller may hold the lock of the
+// list, which the writer may need to encode its owner (audit I11)
 func (s *Store) Move(object ecore.EObject, feature ecore.EStructuralFeature, sourceIndex int, targetIndex int, needResult bool) any {
-	return resultAs[any](s.execute(
+	var options []operationOption
+	if needResult {
+		options = append(options, withWait())
+	}
+	result, err := s.execute(
 		newOperation("Move", operationWrite, object, feature, -1, moveIndexes{sourceIndex, targetIndex}, func() (any, error) {
 			return s.doMove(object, feature, sourceIndex, targetIndex, needResult)
-		}, withWait())))
+		}, options...))
+	if needResult {
+		return resultAs[any](result, err)
+	}
+	return nil
 }
 
 func (s *Store) doMove(object ecore.EObject, feature ecore.EStructuralFeature, sourceIndex int, targetIndex int, needResult bool) (decoded any, err error) {

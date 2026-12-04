@@ -1,12 +1,14 @@
 package sqlite
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -4256,4 +4258,85 @@ func TestSQLStore_Writer_FailedEncodingForgetsContents(t *testing.T) {
 		ResultFunc: func(stmt *sqlite.Stmt) error { objects = stmt.ColumnInt(0); return nil },
 	}))
 	assert.Equal(t, 3, objects, "the rows of the failed encoding are deleted")
+}
+
+// UnSet and Move without result do not wait for the writer (audit I11): their callers hold the
+// lock of the object or of its list, which the writer may need
+func TestSQLStore_Writer_UnSetMoveNoWait(t *testing.T) {
+	s, _, book, eFeature := newDataListTestStore(t, nil)
+	defer s.Close()
+	expected := s.ToArray(book, eFeature)
+	require.Greater(t, len(expected), 1)
+
+	release := sync.OnceFunc(blockWriter(t, s))
+	defer release() // before Close, on a failure
+	returned := make(chan struct{})
+	go func() {
+		defer close(returned)
+		s.Move(book, eFeature, 0, len(expected)-1, false)
+		s.UnSet(book, eFeature)
+	}()
+	select {
+	case <-returned:
+	case <-time.After(5 * time.Second):
+		require.Fail(t, "UnSet or Move without result waits for the writer")
+	}
+	// Move with a result waits
+	moved := make(chan any, 1)
+	go func() { moved <- s.Move(book, eFeature, 0, 0, true) }()
+	select {
+	case <-moved:
+		require.Fail(t, "Move with a result does not wait for the writer")
+	case <-time.After(50 * time.Millisecond):
+	}
+	release()
+	select {
+	case <-moved:
+	case <-time.After(5 * time.Second):
+		require.Fail(t, "Move with a result is not executed")
+	}
+	require.NoError(t, s.Flush(context.Background()))
+	require.Empty(t, s.ToArray(book, eFeature))
+}
+
+func TestSQLStore_Contains_NotAList(t *testing.T) {
+	core, logs := observer.New(zap.ErrorLevel)
+	s, _, eClass, eFeature := newWriterTestStore(t, map[string]any{OPTION_LOGGER: zap.New(core)})
+	defer s.Close()
+	lendable := newLendable(t, eClass, 6)
+
+	// a list lookup on a single valued feature is an error, not a panic
+	require.False(t, s.Contains(lendable, eFeature, 4))
+	require.Equal(t, -1, s.IndexOf(lendable, eFeature, 4))
+	require.Equal(t, -1, s.LastIndexOf(lendable, eFeature, 4))
+	require.Zero(t, logs.FilterMessage("panic").Len())
+	require.Equal(t, 3, logs.FilterMessage("error").FilterField(zap.Error(errors.New("feature copies is not a list"))).Len())
+}
+
+// a store whose creation fails leaves no goroutine: the ants pool stayed (audit I12)
+func TestSQLStore_FailedNewStoreLeaksNothing(t *testing.T) {
+	dir := t.TempDir()
+	dbPath := filepath.Join(dir, "library.store.sqlite")
+	require.NoError(t, copyFile("testdata/library.store.sqlite", dbPath))
+	invalidPath := filepath.Join(dir, "invalid.sqlite")
+	require.NoError(t, os.WriteFile(invalidPath, bytes.Repeat([]byte("not a database"), 300), 0o600))
+	for name, test := range map[string]struct {
+		path    string
+		options map[string]any
+	}{
+		"version":        {dbPath, map[string]any{OPTION_CODEC_VERSION: 2}},
+		"memory version": {dbPath, map[string]any{OPTION_CODEC_VERSION: 2, OPTION_IN_MEMORY_DATABASE: true}},
+		"memory invalid": {invalidPath, map[string]any{OPTION_IN_MEMORY_DATABASE: true}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			runtime.GC()
+			before := runtime.NumGoroutine()
+			for range 20 {
+				s, err := NewStore(test.path, ecore.NewURI(""), nil, nil, test.options)
+				require.Error(t, err)
+				require.Nil(t, s)
+			}
+			assertGoroutines(t, before)
+		})
+	}
 }

@@ -11,9 +11,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/masagroup/soft.go/codec/xml"
 	"github.com/masagroup/soft.go/ecore"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.uber.org/zap"
 )
 
 func TestGetSQLCodecFeatureKind_Transient(t *testing.T) {
@@ -494,4 +496,45 @@ func TestSQLCodec_Values(t *testing.T) {
 		require.NotNil(t, decodedDate)
 		assert.True(t, date.Equal(*decodedDate), "date %v", decodedDate)
 	})
+}
+
+func TestSQLCodec_OptionCodecVersion(t *testing.T) {
+	for _, options := range []map[string]any{nil, {OPTION_CODEC_VERSION: "2"}} {
+		_, isVersion := optionCodecVersion(options)
+		assert.False(t, isVersion)
+	}
+	for _, options := range []map[string]any{{OPTION_CODEC_VERSION: int64(2)}, {OPTION_CODEC_VERSION: 2}} {
+		v, isVersion := optionCodecVersion(options)
+		assert.True(t, isVersion)
+		assert.Equal(t, int64(2), v)
+	}
+}
+
+func TestSQLCodec_OptionLogger(t *testing.T) {
+	logger := zap.NewExample()
+	assert.Same(t, logger, optionLogger(map[string]any{OPTION_LOGGER: logger}))
+	for _, options := range []map[string]any{nil, {OPTION_LOGGER: nil}, {OPTION_LOGGER: (*zap.Logger)(nil)}, {OPTION_LOGGER: "logger"}} {
+		assert.NotNil(t, optionLogger(options))
+	}
+}
+
+// the same options with an int version write a database that they read back
+func TestSQLCodec_CodecVersionInt(t *testing.T) {
+	ePackage := loadPackage("library.simple.ecore")
+	require.NotNil(t, ePackage)
+	xmlProcessor := xml.NewProcessor(xml.ProcessorPackages([]ecore.EPackage{ePackage}))
+	model := xmlProcessor.LoadWithOptions(ecore.NewURI("testdata/library.simple.xml"), nil)
+	require.True(t, model.GetErrors().Empty(), diagnosticError(model.GetErrors()))
+
+	options := map[string]any{OPTION_CODEC_VERSION: 2, OPTION_IN_MEMORY_DATABASE: true, OPTION_LOGGER: nil}
+	var buffer bytes.Buffer
+	NewWriterEncoder(&buffer, model, options).EncodeResource()
+	require.True(t, model.GetErrors().Empty(), diagnosticError(model.GetErrors()))
+
+	eResourceSet := ecore.NewEResourceSetImpl()
+	eResourceSet.GetPackageRegistry().RegisterPackage(ePackage)
+	decoded := eResourceSet.CreateResource(ecore.NewURI("file:///library.simple.sqlite"))
+	NewReaderDecoder(bytes.NewReader(buffer.Bytes()), decoded, options).DecodeResource()
+	require.True(t, decoded.GetErrors().Empty(), diagnosticError(decoded.GetErrors()))
+	assert.True(t, ecore.EqualsAll(model.GetContents(), decoded.GetContents()))
 }

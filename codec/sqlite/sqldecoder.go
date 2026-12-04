@@ -866,17 +866,13 @@ func newSQLDecoder(connectionPoolProvider func() (*sqlitex.Pool, error), connect
 	withFeatures := true
 	withObjects := true
 	if options != nil {
-		if v, isVersion := options[OPTION_CODEC_VERSION].(int64); isVersion {
+		if v, isVersion := optionCodecVersion(options); isVersion {
 			codecVersion = v
-		} else if v, isVersion := options[OPTION_CODEC_VERSION].(int); isVersion {
-			codecVersion = int64(v)
 		}
 		if m, isSQLIDManager := options[OPTION_SQL_ID_MANAGER].(DecoderIDManager); isSQLIDManager {
 			sqlIDManager = m
 		}
-		if l, isLogger := options[OPTION_LOGGER]; isLogger {
-			logger = l.(*zap.Logger)
-		}
+		logger = optionLogger(options)
 		if b, isWithFeatures := options[OPTION_DECODER_WITH_FEATURES].(bool); isWithFeatures {
 			withFeatures = b
 		}
@@ -956,7 +952,9 @@ func (d *Decoder) DecodeResource() {
 		return
 	}
 
-	if d.withObjects {
+	// the features of the objects need them: with the features, the objects are decoded too.
+	// Without, only the objects reached from the contents are decoded
+	if d.withObjects || d.withFeatures {
 		if err := d.decodeObjects(); err != nil {
 			d.addError(err)
 			return

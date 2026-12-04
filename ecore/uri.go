@@ -255,7 +255,7 @@ func ParseURI(rawURI string) (*URI, error) {
 		// text, escaped as written, as EMF's URI keeps them: url.Parse decodes the path, the
 		// fragment and the user info, and the uris derived from decoded components were the uris
 		// of other texts (audit D09)
-		url, err := url.Parse(rawURI)
+		url, err := url.Parse(escapeLoosePercents(rawURI))
 		if err != nil {
 			return nil, err
 		}
@@ -283,13 +283,57 @@ func ParseURI(rawURI string) (*URI, error) {
 				uri.username, uri.password, _ = strings.Cut(authority[:i], ":")
 				authority = authority[i+1:]
 			}
-			uri.host, uri.port, _ = strings.Cut(authority, ":")
+			// the port follows the first ':' after the host; an IPv6 host keeps its brackets
+			hostEnd := 0
+			if strings.HasPrefix(authority, "[") {
+				if i := strings.IndexByte(authority, ']'); i >= 0 {
+					hostEnd = i
+				}
+			}
+			if i := strings.IndexByte(authority[hostEnd:], ':'); i >= 0 {
+				uri.host, uri.port = authority[:hostEnd+i], authority[hostEnd+i+1:]
+			} else {
+				uri.host = authority
+			}
 		}
 		// the path of a hierarchical uri, or the opaque part
 		uri.path = rest
 		uri = uriCache.GetOrSet(rawURI, uri)
 	}
 	return uri, nil
+}
+
+// escapeLoosePercents escapes as "%25" each '%' of s that does not start an escape, for url.Parse to
+// validate the rest of s: EMF's URI.createURI does not validate escapes, and the components of a
+// uri keep the text as written (audit F18).
+func escapeLoosePercents(s string) string {
+	isLoose := func(i int) bool {
+		return s[i] == '%' && (i+2 >= len(s) || !isHexDigit(s[i+1]) || !isHexDigit(s[i+2]))
+	}
+	first := -1
+	for i := strings.IndexByte(s, '%'); i >= 0 && i < len(s); i++ {
+		if isLoose(i) {
+			first = i
+			break
+		}
+	}
+	if first < 0 {
+		return s
+	}
+	var b strings.Builder
+	b.Grow(len(s) + 8)
+	b.WriteString(s[:first])
+	for i := first; i < len(s); i++ {
+		b.WriteByte(s[i])
+		if isLoose(i) {
+			b.WriteString("25")
+		}
+	}
+	return b.String()
+}
+
+func isHexDigit(c byte) bool {
+	return '0' <= c && c <= '9' || 'a' <= c && c <= 'f' || 'A' <= c && c <= 'F'
 }
 
 func (uri *URI) Scheme() string {
@@ -387,37 +431,52 @@ func (uri *URI) Normalize() *URI {
 	)
 }
 
+// Resolve returns ref resolved against uri, as EMF's URI.resolve: a reference without path and
+// query is the document of uri (its path and query) with the fragment of ref, a relative path is
+// merged with the path of uri, the root of uri if it has no path, and parent segments above the
+// root are kept (EMF's preserveRootParents) (audit D11).
 func (uri *URI) Resolve(ref *URI) *URI {
-	// Reference to current document (lone fragment) : its empty path makes it opaque
-	refAuthority := ref.Authority()
-	if len(ref.scheme) == 0 && len(refAuthority) == 0 && len(ref.path) == 0 && len(ref.fragment) != 0 && len(ref.query) == 0 {
-		if ref.fragment == uri.fragment {
-			return uri
-		}
-		return newURIFromComponents(uri.hasAuthority, uri.scheme, uri.username, uri.password, uri.host, uri.port, uri.path, uri.query, ref.fragment)
-	}
-
-	// check if opaque
-	if ref.IsOpaque() || uri.IsOpaque() {
-		return ref
-	}
-
 	// ref is absolute
 	if len(ref.scheme) != 0 {
 		return ref
 	}
-
-	// no authority
-	if !ref.hasAuthority {
-		path := ref.path
-		if len(ref.path) == 0 || ref.path[0] != '/' {
-			path = resolvePath(uri.path, ref.path, uri.IsAbsolute())
-		}
-		return newURIFromComponents(uri.hasAuthority, uri.scheme, uri.username, uri.password, uri.host, uri.port, path, ref.query, ref.fragment)
+	// ref has an authority: its path and query
+	if ref.hasAuthority {
+		return newURIFromComponents(true, uri.scheme, ref.username, ref.password, ref.host, ref.port, ref.path, ref.query, ref.fragment)
 	}
-	return newURIFromComponents(true, uri.scheme, ref.username, ref.password, ref.host, ref.port, ref.path, ref.query, ref.fragment)
+	// uri has nothing to resolve against
+	if len(uri.scheme) == 0 && !uri.hasAuthority && len(uri.path) == 0 {
+		return ref
+	}
+	path := ref.path
+	query := ref.query
+	switch {
+	case len(ref.path) == 0 && len(ref.query) == 0:
+		// a reference to the document of uri (the empty reference or a lone fragment)
+		if ref.fragment == uri.fragment {
+			return uri
+		}
+		path = uri.path
+		query = uri.query
+	case len(ref.path) == 0:
+		// a query of the directory of uri, as EMF (RFC 3986 keeps the last segment of uri)
+		if len(uri.path) != 0 {
+			path = resolvePath(uri.path, "", uri.IsAbsolute())
+		}
+	case ref.path[0] != '/':
+		// a relative path: in the directory of uri, at the root if uri has no path
+		basePath := uri.path
+		if len(basePath) == 0 {
+			basePath = "/"
+		}
+		path = resolvePath(basePath, ref.path, uri.IsAbsolute())
+	}
+	return newURIFromComponents(uri.hasAuthority, uri.scheme, uri.username, uri.password, uri.host, uri.port, path, query, ref.fragment)
 }
 
+// Relativize returns the reference to ref relative to uri, ref itself if they differ in scheme or
+// authority or if the path of ref is not in the directory of uri: Resolve of the result against
+// uri is ref (audit D11).
 func (uri *URI) Relativize(ref *URI) *URI {
 	// check if opaque
 	if ref.IsOpaque() || uri.IsOpaque() {
@@ -430,17 +489,42 @@ func (uri *URI) Relativize(ref *URI) *URI {
 
 	bp := normalize(uri.path)
 	cp := normalize(ref.path)
-	if bp != cp {
+	path := ""
+	query := ref.query
+	if bp == cp {
+		if ref.query == uri.query {
+			// the document of uri: a lone fragment, as EMF deresolve
+			query = ""
+		} else {
+			// another query of the document: its last segment, as EMF deresolve
+			path = cp[strings.LastIndexByte(cp, '/')+1:]
+			if path == "" && query == "" {
+				// a directory without query: a lone fragment would keep the query of uri
+				if cp == "" {
+					return ref
+				}
+				path = "."
+			}
+		}
+	} else {
 		if !strings.HasSuffix(bp, "/") {
 			i := strings.LastIndexByte(bp, '/')
 			bp = bp[0 : i+1]
 		}
-
 		if !strings.HasPrefix(cp, bp) {
 			return ref
 		}
+		path = cp[len(bp):]
+		if len(path) == 0 && len(query) == 0 {
+			// the directory of uri, not its document, as EMF deresolve
+			path = "."
+		}
 	}
-	return NewURIFromComponents("", "", "", "", "", cp[len(bp):], ref.query, ref.fragment)
+	// a first segment with a colon would be read as a scheme (RFC 3986 section 4.2)
+	if first, _, _ := strings.Cut(path, "/"); strings.IndexByte(first, ':') >= 0 {
+		path = "./" + path
+	}
+	return NewURIFromComponents("", "", "", "", "", path, query, ref.fragment)
 }
 
 func (uri *URI) TrimFragment() *URI {

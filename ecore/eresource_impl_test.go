@@ -86,6 +86,41 @@ func TestResourceLoadDecoderPanic(t *testing.T) {
 	assert.Equal(t, "Unable to load 'model.panicking': index out of range", diagnosticError(r.GetErrors()))
 }
 
+// closeRecorder is a writer that records its Close.
+type closeRecorder struct {
+	strings.Builder
+	closed bool
+}
+
+func (w *closeRecorder) Close() error {
+	w.closed = true
+	return nil
+}
+
+// an encoder panicking on save closes a writer that cannot abort (a file writer is aborted, see
+// TestAtomicFileWriter_PanicKeepsFile), and the panic goes on (audit D13)
+func TestResourceSaveEncoderPanicClosesWriter(t *testing.T) {
+	codec := NewMockECodec(t)
+	encoder := NewMockEEncoder(t)
+	registry := NewECodecRegistryImpl()
+	registry.GetExtensionToCodecMap()["panicking"] = codec
+	uri := NewURI("custom:/model.panicking")
+	w := &closeRecorder{}
+	uriConverter := NewMockEURIConverter(t)
+	uriConverter.EXPECT().Normalize(uri).Return(uri).Maybe()
+	uriConverter.EXPECT().CreateWriter(uri).Return(w, nil).Once()
+	rs := NewEResourceSetImpl()
+	rs.SetCodecRegistry(registry)
+	rs.SetURIConverter(uriConverter)
+	r := NewEResourceImpl()
+	r.SetURI(uri)
+	rs.GetResources().Add(r)
+	codec.EXPECT().NewEncoder(r, w, mock.Anything).Return(encoder).Once()
+	encoder.EXPECT().EncodeResource().Run(func() { panic("index out of range") }).Once()
+	require.PanicsWithValue(t, "index out of range", func() { r.Save() })
+	assert.True(t, w.closed)
+}
+
 func TestResourceGetURIFragment(t *testing.T) {
 
 	// id attribute

@@ -55,6 +55,16 @@ func (eDataType *EDataTypeExt) GetDefaultValue() any {
 			return int16(0)
 		case "int8":
 			return int8(0)
+		case "uint":
+			return uint(0)
+		case "uint32":
+			return uint32(0)
+		case "uint16":
+			return uint16(0)
+		case "uint8", "byte", "java.lang.Byte", "char", "java.lang.Character":
+			return byte(0)
+		case "rune":
+			return rune(0)
 		case "bool", "java.lang.Boolean", "boolean":
 			return false
 		case "string", "java.lang.String":

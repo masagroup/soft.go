@@ -56,6 +56,16 @@ func (eClassifier *EClassifierExt) SetClassifierID(newClassifierID int) {
 	}
 }
 
+// SetName sets the name and drops the classifier map of the containing package, as EMF's
+// EClassifierImpl.setName: the package found the classifier by its old name. The map is dropped
+// after the name is set, so that a lookup in between cannot keep the old name.
+func (eClassifier *EClassifierExt) SetName(newName string) {
+	eClassifier.EClassifierImpl.SetName(newName)
+	if ePackage, _ := eClassifier.EInternalContainer().(ePackageClassifierCache); ePackage != nil {
+		ePackage.invalidateClassifierCache()
+	}
+}
+
 func (eClassifier *EClassifierExt) EIsSetFromID(featureID int) bool {
 	if featureID == ECLASSIFIER__CLASSIFIER_ID {
 		return eClassifier.classifierIDPlusOne.Load() != 0

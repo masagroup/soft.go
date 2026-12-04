@@ -21,11 +21,14 @@ func (a *ePackageExtAdapter) NotifyChanged(notification ENotification) {
 	if eventType != REMOVING_ADAPTER {
 		featureID := notification.GetFeatureID()
 		if featureID == EPACKAGE__ECLASSIFIERS {
-			a.pack.classifierMutex.Lock()
-			a.pack.classifierCache = nil
-			a.pack.classifierMutex.Unlock()
+			a.pack.invalidateClassifierCache()
 		}
 	}
+}
+
+// ePackageClassifierCache is a package that caches its classifiers by name.
+type ePackageClassifierCache interface {
+	invalidateClassifierCache()
 }
 
 // EPackageExt is the extension of the model object 'EFactory'
@@ -53,28 +56,30 @@ func (pack *EPackageExt) Initialize() {
 	pack.GetEClassifiers()
 }
 
+// GetEClassifier returns the classifier of that name, the first one of that name as EMF, or nil.
+// The map of the names is built at the first lookup and dropped when the classifiers change or one
+// of them is renamed (EClassifierExt.SetName), as EMF's eNameToEClassifierMap: a miss does not
+// rebuild it.
 func (pack *EPackageExt) GetEClassifier(classifier string) EClassifier {
-	// retrieve map
 	pack.classifierMutex.Lock()
 	defer pack.classifierMutex.Unlock()
-
-	// a cached classifier still of that name: a classifier renamed after the cache was built is
-	// in it under its old name, which a miss or a mismatch rebuilds
-	if pack.classifierCache != nil {
-		if eClassifier := pack.classifierCache[classifier]; eClassifier != nil && eClassifier.GetName() == classifier {
-			return eClassifier
+	if pack.classifierCache == nil {
+		classifierCache := map[string]EClassifier{}
+		for itClassifier := pack.GetEClassifiers().Iterator(); itClassifier.HasNext(); {
+			eClassifier := itClassifier.Next().(EClassifier)
+			if name := eClassifier.GetName(); classifierCache[name] == nil {
+				classifierCache[name] = eClassifier
+			}
 		}
+		pack.classifierCache = classifierCache
 	}
-
-	// build the map
-	pack.classifierCache = map[string]EClassifier{}
-	for itClassifier := pack.GetEClassifiers().Iterator(); itClassifier.HasNext(); {
-		eClassifier := itClassifier.Next().(EClassifier)
-		pack.classifierCache[eClassifier.GetName()] = eClassifier
-	}
-
-	// read map value
 	return pack.classifierCache[classifier]
+}
+
+func (pack *EPackageExt) invalidateClassifierCache() {
+	pack.classifierMutex.Lock()
+	pack.classifierCache = nil
+	pack.classifierMutex.Unlock()
 }
 
 func (pack *EPackageExt) CreateResource() EResource {

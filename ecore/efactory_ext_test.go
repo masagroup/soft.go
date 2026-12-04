@@ -11,6 +11,7 @@ package ecore
 
 import (
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 )
@@ -41,7 +42,8 @@ func TestEFactoryExt_CreateFromString_TypeNotSupported(t *testing.T) {
 	mockEDataType.EXPECT().GetEPackage().Return(nil).Once()
 	mockEDataType.EXPECT().GetEAnnotation("http://net.masagroup/soft/2019/GenGo").Return(nil).Once()
 	mockEDataType.EXPECT().GetInstanceTypeName().Return("unknown").Once()
-	assert.Panics(t, func() {
+	mockEDataType.EXPECT().GetName().Return("T").Once()
+	assert.PanicsWithValue(t, "data type 'T' (instance type 'unknown') is not supported", func() {
 		f.CreateFromString(mockEDataType, "literalValue")
 	})
 }
@@ -106,15 +108,14 @@ func TestEFactoryExt_ConvertToString_IncompatiblePackage(t *testing.T) {
 	})
 }
 
-func TestEFactoryExt_ConvertToString_TypeNotSupported(t *testing.T) {
+// A value of another data type is printed, as EMF toString.
+func TestEFactoryExt_ConvertToString_OtherType(t *testing.T) {
 	f := newEFactoryExt()
 	mockEDataType := NewMockEDataType(t)
 	mockEDataType.EXPECT().GetEPackage().Return(nil).Once()
 	mockEDataType.EXPECT().GetEAnnotation("http://net.masagroup/soft/2019/GenGo").Return(nil).Once()
 	mockEDataType.EXPECT().GetInstanceTypeName().Return("unknown").Once()
-	assert.Panics(t, func() {
-		f.ConvertToString(mockEDataType, "")
-	})
+	assert.Equal(t, "value", f.ConvertToString(mockEDataType, "value"))
 }
 
 func TestEFactoryExt_ConvertToString_EEnum(t *testing.T) {
@@ -229,4 +230,48 @@ func TestEFactoryExt_InvalidLiteral(t *testing.T) {
 	}
 	eFactory, eDataType := newConversionDataType("int")
 	assert.Equal(t, 12, eFactory.CreateFromString(eDataType, "12"))
+}
+
+// The unsigned, byte, character, rune and date types of a dynamic package are converted both ways.
+func TestEFactoryExt_MoreTypesRoundTrip(t *testing.T) {
+	date := time.Date(2026, 12, 3, 10, 11, 12, 345000000, time.UTC)
+	for _, test := range []struct {
+		instanceTypeName string
+		literal          string
+		value            any
+	}{
+		{"uint", "7", uint(7)},
+		{"uint32", "4294967295", uint32(4294967295)},
+		{"uint16", "65535", uint16(65535)},
+		{"uint8", "255", uint8(255)},
+		{"byte", "-1", byte(255)},
+		{"java.lang.Byte", "12", byte(12)},
+		{"char", "65", byte('A')},
+		{"java.lang.Character", "66", byte('B')},
+		{"rune", "233", rune(233)},
+		{"*time/time.Time", "2026-12-03T10:11:12.345Z", &date},
+		{"java.util.Date", "2026-12-03T10:11:12.345Z", &date},
+	} {
+		eFactory, eDataType := newConversionDataType(test.instanceTypeName)
+		assert.Equal(t, test.value, eFactory.CreateFromString(eDataType, test.literal), test.instanceTypeName)
+		assert.Equal(t, test.literal, eFactory.ConvertToString(eDataType, test.value), test.instanceTypeName)
+	}
+	// a character literal, as EMF
+	eFactory, eDataType := newConversionDataType("char")
+	assert.Equal(t, byte('a'), eFactory.CreateFromString(eDataType, "a"))
+	eFactory, eDataType = newConversionDataType("rune")
+	assert.Equal(t, 'é', eFactory.CreateFromString(eDataType, "é"))
+	// the date layouts of EcoreFactory EDate, an empty date is nil
+	eFactory, eDataType = newConversionDataType("*time/time.Time")
+	assert.Equal(t, time.Date(2026, 12, 3, 0, 0, 0, 0, time.UTC), *eFactory.CreateFromString(eDataType, "2026-12-03").(*time.Time))
+	assert.Equal(t, (*time.Time)(nil), eFactory.CreateFromString(eDataType, ""))
+	assert.Equal(t, "", eFactory.ConvertToString(eDataType, (*time.Time)(nil)))
+	// invalid literals panic
+	for instanceTypeName, literal := range map[string]string{
+		"uint": "-1", "uint32": "4294967296", "uint16": "x", "uint8": "256", "byte": "256",
+		"char": "256", "rune": "", "java.util.Date": "03/12/2026",
+	} {
+		eFactory, eDataType := newConversionDataType(instanceTypeName)
+		assert.Panics(t, func() { eFactory.CreateFromString(eDataType, literal) }, instanceTypeName)
+	}
 }

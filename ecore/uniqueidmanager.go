@@ -2,6 +2,7 @@ package ecore
 
 import (
 	"fmt"
+	"math"
 	"reflect"
 	"runtime"
 	"strconv"
@@ -101,14 +102,24 @@ func (m *UniqueIDManager[ID]) Register(eObject EObject) {
 	if _, isID := m.objectToID[eObject]; !isID {
 		var newID ID
 		if detached := m.getDetached(eObject); detached != nil && !detached.attached {
-			newID = detached.id
 			detached.attached = true
+			newID = detached.id
+			if m.isTaken(newID, eObject) {
+				// a detached id given to another object since stays with it (audit D15)
+				newID = m.newID()
+			}
 		} else {
 			newID = m.newID()
 		}
 		m.setObjectID(eObject, newID)
 	}
 	m.mutex.Unlock()
+}
+
+// isTaken tells whether id is the id of another object than eObject
+func (m *UniqueIDManager[ID]) isTaken(id ID, eObject EObject) bool {
+	other, isOther := m.idToObject[id]
+	return isOther && other != eObject
 }
 
 func (m *UniqueIDManager[ID]) UnRegister(eObject EObject) {
@@ -249,33 +260,55 @@ func NewIncrementalIDManager() *IncrementalIDManager {
 			return i >= 0
 		},
 		func(id any) (int64, error) {
-			switch v := id.(type) {
+			// nil removes the id; another id out of range, negative or beyond MaxInt64, or a text
+			// other than the decimal of an id, is an error: it removed the id, or gave an object
+			// several fragments (audit D15)
+			var v int64
+			switch i := id.(type) {
 			case nil:
 				return -1, nil
 			case string:
-				return strconv.ParseInt(v, 10, 64)
+				parsed, err := strconv.ParseInt(i, 10, 64)
+				if err != nil {
+					return 0, err
+				}
+				if strconv.FormatInt(parsed, 10) != i {
+					return 0, fmt.Errorf("id:'%v' is not the decimal of an id", id)
+				}
+				v = parsed
 			case uint:
-				return int64(v), nil
+				if uint64(i) > math.MaxInt64 {
+					return 0, fmt.Errorf("id:'%v' out of range", id)
+				}
+				v = int64(i)
 			case uint64:
-				return int64(v), nil
+				if i > math.MaxInt64 {
+					return 0, fmt.Errorf("id:'%v' out of range", id)
+				}
+				v = int64(i)
 			case uint32:
-				return int64(v), nil
+				v = int64(i)
 			case uint16:
-				return int64(v), nil
+				v = int64(i)
 			case uint8:
-				return int64(v), nil
+				v = int64(i)
 			case int:
-				return int64(v), nil
+				v = int64(i)
 			case int64:
-				return v, nil
+				v = i
 			case int32:
-				return int64(v), nil
+				v = int64(i)
 			case int16:
-				return int64(v), nil
+				v = int64(i)
 			case int8:
-				return int64(v), nil
+				v = int64(i)
+			default:
+				return 0, fmt.Errorf("id:'%v' not supported by IncrementalIDManager", id)
 			}
-			return 0, fmt.Errorf("id:'%v' not supported by IncrementalIDManager", id)
+			if v < 0 {
+				return 0, fmt.Errorf("id:'%v' out of range", id)
+			}
+			return v, nil
 		},
 		func(id int64) {
 			currentID = max(id+1, currentID)

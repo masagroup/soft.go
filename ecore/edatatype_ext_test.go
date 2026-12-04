@@ -63,6 +63,18 @@ func TestEDataTypeExtGetDefaultValueInt64(t *testing.T) {
 	assert.Equal(t, int64(0), d.GetDefaultValue())
 }
 
+// The unsigned, byte, character and rune types of a dynamic package have a zero default value.
+func TestEDataTypeExtGetDefaultValueUnsignedAndCharacters(t *testing.T) {
+	for instanceTypeName, expected := range map[string]any{
+		"uint": uint(0), "uint32": uint32(0), "uint16": uint16(0), "uint8": byte(0), "byte": byte(0),
+		"java.lang.Byte": byte(0), "char": byte(0), "java.lang.Character": byte(0), "rune": rune(0),
+	} {
+		d := newEDataTypeExt()
+		d.SetInstanceTypeName(instanceTypeName)
+		assert.Equal(t, expected, d.GetDefaultValue(), instanceTypeName)
+	}
+}
+
 func TestEDataTypeExtGetDefaultValueInt32(t *testing.T) {
 	d := newEDataTypeExt()
 	d.SetInstanceTypeName("int32")

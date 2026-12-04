@@ -28,6 +28,10 @@ func NewProcessor(opts ...xml.ProcessorOption) *Processor {
 	return &Processor{xml.NewProcessor(opts...)}
 }
 
+// LoadWithReader loads the document of r into a new resource of uri *.ecore. With
+// xml.ProcessorResourceSet, the resource stays in that resource set, as every resource this
+// processor loads from a reader, all with the same uri: remove it from the set when it is no longer
+// needed.
 func (p *Processor) LoadWithReader(r io.Reader, options map[string]any) ecore.EResource {
 	rs := p.GetResourceSet()
 	rc := rs.CreateResource(ecore.NewURI("*.ecore"))

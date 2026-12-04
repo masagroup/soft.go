@@ -71,6 +71,25 @@ func TestXMLProcessor_ResourceSet(t *testing.T) {
 	assert.False(t, eMissing.GetErrors().Empty())
 }
 
+// SaveObject does not leave a resource per call in the processor's resource set (audit F17).
+func TestXMLProcessor_SaveObjectLeavesNoResource(t *testing.T) {
+	m := newLibraryModel()
+	library, _, _, _ := newSameResourceLibrary(m)
+	rs := m.newResourceSet()
+	p := NewProcessor(ProcessorResourceSet(rs))
+	size := rs.GetResources().Size()
+	for i := range 3 {
+		path := filepath.Join(t.TempDir(), "library.xml")
+		eResource := p.SaveObject(fileURI(path), library)
+		require.True(t, eResource.GetErrors().Empty(), diagnosticError(eResource.GetErrors()))
+		assert.Nil(t, eResource.GetResourceSet(), "call %d", i)
+		assert.Equal(t, 1, eResource.GetContents().Size())
+		_, err := os.Stat(path)
+		require.NoError(t, err)
+	}
+	assert.Equal(t, size, rs.GetResources().Size())
+}
+
 // documentRootModel is the library model with a document root, as generated from a schema: its
 // features are the root elements of the documents
 type documentRootModel struct {

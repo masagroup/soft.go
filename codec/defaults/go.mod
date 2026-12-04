@@ -3,10 +3,10 @@ module github.com/masagroup/soft.go/codec/defaults
 go 1.27.0
 
 require (
-	github.com/masagroup/soft.go/codec/binary v1.0.7
-	github.com/masagroup/soft.go/codec/sqlite v1.1.0
-	github.com/masagroup/soft.go/codec/xmi v1.1.3
-	github.com/masagroup/soft.go/codec/xml v1.2.5
+	github.com/masagroup/soft.go/codec/binary v1.0.8
+	github.com/masagroup/soft.go/codec/sqlite v1.1.1
+	github.com/masagroup/soft.go/codec/xmi v1.1.5
+	github.com/masagroup/soft.go/codec/xml v1.2.6
 )
 
 require (
@@ -14,7 +14,7 @@ require (
 	github.com/davecgh/go-spew v1.1.1 // indirect
 	github.com/dustin/go-humanize v1.1.0 // indirect
 	github.com/google/uuid v1.6.0 // indirect
-	github.com/masagroup/soft.go v1.17.3 // indirect
+	github.com/masagroup/soft.go v1.17.4 // indirect
 	github.com/mattn/go-isatty v0.0.24 // indirect
 	github.com/ncruces/go-strftime v1.2.0 // indirect
 	github.com/oklog/ulid/v2 v2.1.2 // indirect

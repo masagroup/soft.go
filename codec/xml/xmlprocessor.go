@@ -46,6 +46,10 @@ func ProcessorPackages(packages []ecore.EPackage) ProcessorOption {
 	})
 }
 
+// ProcessorResourceSet makes the processor load into resourceSet, so that the documents it loads
+// resolve their references in it. The resources Load, LoadWithOptions and LoadWithReader create
+// stay in resourceSet until the caller removes them. Without this option each call loads into a
+// new resource set.
 func ProcessorResourceSet(resourceSet ecore.EResourceSet) ProcessorOption {
 	return newFuncXmlProcessorOption(func(x *Processor) {
 		x.resourceSet = resourceSet
@@ -80,6 +84,9 @@ func (p *Processor) LoadWithOptions(uri *ecore.URI, options map[string]any) ecor
 	return r
 }
 
+// LoadWithReader loads the document of r into a new resource of uri *.xml. With
+// ProcessorResourceSet, the resource stays in that resource set, as every resource this processor
+// loads from a reader, all with the same uri: remove it from the set when it is no longer needed.
 func (p *Processor) LoadWithReader(r io.Reader, options map[string]any) ecore.EResource {
 	rs := p.GetResourceSet()
 	rc := rs.CreateResource(ecore.NewURI("*.xml"))
@@ -111,6 +118,9 @@ func (p *Processor) SaveToString(resource ecore.EResource, options map[string]an
 	return strbuff.String()
 }
 
+// SaveObject saves a copy of eObject to uri, in a resource it returns. The resource is created in
+// the processor's resource set, to save with its uri converter, and removed from it once saved: a
+// resource set given by ProcessorResourceSet does not keep a resource per call (audit F17).
 func (p *Processor) SaveObject(uri *ecore.URI, eObject ecore.EObject) ecore.EResource {
 	rs := p.GetResourceSet()
 	rc := rs.CreateResource(uri)
@@ -118,6 +128,7 @@ func (p *Processor) SaveObject(uri *ecore.URI, eObject ecore.EObject) ecore.ERes
 		eCopy := ecore.Copy(eObject)
 		rc.GetContents().Add(eCopy)
 		rc.Save()
+		rs.GetResources().Remove(rc)
 	}
 	return rc
 }

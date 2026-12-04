@@ -100,6 +100,9 @@ type Encoder struct {
 	// topObject is the object EncodeObject encodes when it is in no resource: the references to
 	// its tree are written as if it were the root of the resource
 	topObject ecore.EObject
+	// mixedClasses are the classes whose objects were saved with both a text and child
+	// elements: the save warns once per class (audit F14)
+	mixedClasses map[ecore.EClass]struct{}
 }
 
 // schemaLocation is the location of the schema of a namespace, "" for a schema without namespace.
@@ -572,9 +575,18 @@ func (s *Encoder) saveFeatures(eObject ecore.EObject, attributesOnly bool) bool 
 		s.str.endEmptyElement()
 		return false
 	}
+	var textFeature ecore.EStructuralFeature
+	hasChildren := false
 	for i := 0; i < elementCount; i++ {
 		eFeature := eAllFeatures.Get(elementFeatures[i]).(ecore.EStructuralFeature)
 		kind := s.featureKinds[eFeature]
+		if kind == xsfkDataTypeContentSingle {
+			if s.saveDataTypeContent(eObject, eFeature) {
+				textFeature = eFeature
+			}
+			continue
+		}
+		hasChildren = true
 		switch kind {
 		case xsfkDataTypeSingleNillable:
 			s.saveNil(eObject, eFeature)
@@ -588,8 +600,6 @@ func (s *Encoder) saveFeatures(eObject ecore.EObject, attributesOnly bool) bool 
 			}
 		case xsfkObjectContainSingle:
 			s.saveContainedSingle(eObject, eFeature)
-		case xsfkDataTypeContentSingle:
-			s.saveDataTypeContent(eObject, eFeature)
 		case xsfkDataTypeElementSingle:
 			s.saveDataTypeElementSingle(eObject, eFeature)
 		case xsfkObjectContainManyUnsettable:
@@ -610,9 +620,28 @@ func (s *Encoder) saveFeatures(eObject ecore.EObject, attributesOnly bool) bool 
 			s.saveHRefMany(eObject, eFeature)
 		}
 	}
+	if textFeature != nil && hasChildren {
+		s.warnMixedContent(eClass, textFeature)
+	}
 
 	s.str.endElement()
 	return true
+}
+
+// warnMixedContent warns that the objects of eClass are saved with both the text of textFeature
+// and child elements: the decoder reads the text of an element without children only, so the
+// text does not load back. It warns once per class.
+func (s *Encoder) warnMixedContent(eClass ecore.EClass, textFeature ecore.EStructuralFeature) {
+	if _, warned := s.mixedClasses[eClass]; warned {
+		return
+	}
+	if s.mixedClasses == nil {
+		s.mixedClasses = make(map[ecore.EClass]struct{})
+	}
+	s.mixedClasses[eClass] = struct{}{}
+	s.resource.GetWarnings().Add(ecore.NewEDiagnosticImpl(
+		fmt.Sprintf("An object of class %s is saved with both the text of feature %s and child elements: its text does not load back",
+			eClass.GetName(), textFeature.GetName()), s.location(), 0, 0))
 }
 
 func (s *Encoder) saveDataTypeSingle(eObject ecore.EObject, eFeature ecore.EStructuralFeature) {
@@ -632,13 +661,15 @@ func (s *Encoder) saveDataTypeElementSingle(eObject ecore.EObject, eFeature ecor
 	}
 }
 
-// saveDataTypeContent writes a kind="simple" feature as the element's text.
-func (s *Encoder) saveDataTypeContent(eObject ecore.EObject, eFeature ecore.EStructuralFeature) {
+// saveDataTypeContent writes a kind="simple" feature as the element's text, and returns whether
+// it wrote one.
+func (s *Encoder) saveDataTypeContent(eObject ecore.EObject, eFeature ecore.EStructuralFeature) bool {
 	val := eObject.EGetResolve(eFeature, false)
 	str, ok := s.getDataType(val, eFeature, true)
 	if ok {
 		s.str.addContentValue(s.contentValue(str))
 	}
+	return ok
 }
 
 func (s *Encoder) saveDataTypeMany(eObject ecore.EObject, eFeature ecore.EStructuralFeature) {

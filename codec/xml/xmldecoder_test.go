@@ -134,6 +134,34 @@ func TestXMLDecoder_Errors(t *testing.T) {
 	}
 }
 
+// The children of a root element of an unknown package are not read as roots: the unknown root is
+// reported, and its content skipped as the content of an unknown element (audit F16).
+func TestXMLDecoder_UnknownRootChildren(t *testing.T) {
+	m := newLibraryModel()
+	eResource := decodeWithErrors(t, m, `<x:Root xmlns:x="http://unknown" xmlns:lib="http://lib">
+  <lib:Library name="l1"/>
+  <lib:Library name="l2"/>
+</x:Root>`, nil)
+	assert.Equal(t, 0, eResource.GetContents().Size())
+	require.False(t, eResource.GetErrors().Empty())
+	assert.Equal(t, "Package {'x'='http://unknown'} not found", diagnosticError(eResource.GetErrors()))
+}
+
+// The diagnostics give the line and the column of the document where the error is read, not its
+// byte offset (audit F12).
+func TestXMLDecoder_ErrorPosition(t *testing.T) {
+	m := newLibraryModel()
+	eResource := decodeWithErrors(t, m, `<lib:Library xmlns:lib="http://lib">
+  <books name="b0"/>
+  <nope/>
+</lib:Library>`, nil)
+	require.Equal(t, 1, eResource.GetErrors().Size())
+	diagnostic := eResource.GetErrors().Get(0).(ecore.EDiagnostic)
+	assert.Equal(t, "Feature nope not found", diagnostic.GetMessage())
+	assert.Equal(t, 3, diagnostic.GetLine())
+	assert.Equal(t, 10, diagnostic.GetColumn())
+}
+
 // the references to objects of another document are proxies: href attributes of elements and
 // uris of IDREF attributes, with or without the type of the proxy
 func TestXMLDecoder_Proxies(t *testing.T) {
@@ -162,6 +190,30 @@ func TestXMLDecoder_Proxies(t *testing.T) {
 	assert.Equal(t, "file:///other.xml#//@writers.0", proxyURI(library.EGetResolve(m.any, false)))
 	assert.Equal(t, m.writer, library.EGetResolve(m.any, false).(ecore.EObject).EClass())
 	assert.True(t, library.EGet(m.others).(ecore.EList).Empty())
+}
+
+// in a resource without uri, an href is the proxy uri as it is written, not resolved (audit F13)
+func TestXMLDecoder_ProxiesWithoutResourceURI(t *testing.T) {
+	m := newLibraryModel()
+	eResource := ecore.NewEResourceImpl()
+	m.newResourceSet().GetResources().Add(eResource)
+	library := decodeResource(t, eResource, `<lib:Library xmlns:lib="http://lib" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" name="l" favorites="other.xml#//@books.0">
+  <best href="file:///other.xml#//@books.1"/>
+  <any xsi:type="lib:Writer" href="other.xml#//@writers.0"/>
+</lib:Library>`, nil)
+	for feature, expected := range map[ecore.EStructuralFeature]string{
+		m.best: "file:///other.xml#//@books.1",
+		m.any:  "other.xml#//@writers.0",
+	} {
+		eProxy := library.EGetResolve(feature, false).(ecore.EObjectInternal)
+		require.True(t, eProxy.EIsProxy(), feature.GetName())
+		assert.Equal(t, expected, eProxy.EProxyURI().String())
+	}
+	favorites := library.EGetResolve(m.favorites, false).(ecore.EList)
+	require.Equal(t, 1, favorites.Size())
+	favorite := favorites.Get(0).(ecore.EObjectInternal)
+	require.True(t, favorite.EIsProxy())
+	assert.Equal(t, "other.xml#//@books.0", favorite.EProxyURI().String())
 }
 
 // a proxy to an object of the same document is replaced by the object in the list holding it

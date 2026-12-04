@@ -821,6 +821,50 @@ func TestXMLEncoderKindSimpleContentIsElementText(t *testing.T) {
 	assert.Equal(t, "en g/m3 & more", reloaded.EGet(m.notes).(ecore.EList).Get(0).(ecore.EObject).EGet(m.noteText))
 }
 
+// An object saved with both a kind="simple" text and child elements does not load its text back:
+// the save warns, once per class (audit F14).
+func TestXMLEncoderKindSimpleContentWithChildrenWarns(t *testing.T) {
+	m := newKindsModel()
+	parts := ecore.GetFactory().CreateEReference()
+	parts.SetName("parts")
+	parts.SetEType(m.target)
+	parts.SetContainment(true)
+	parts.SetUpperBound(-1)
+	m.note.GetEStructuralFeatures().Add(parts)
+
+	newNote := func(text string, withPart bool) ecore.EObject {
+		note := m.pkg.GetEFactoryInstance().Create(m.note)
+		note.ESet(m.noteText, text)
+		if withPart {
+			note.EGet(parts).(ecore.EList).Add(m.pkg.GetEFactoryInstance().Create(m.target))
+		}
+		return note
+	}
+	save := func(notes ...ecore.EObject) ecore.EResource {
+		root := m.pkg.GetEFactoryInstance().Create(m.root)
+		root.EGet(m.notes).(ecore.EList).AddAll(ecore.NewImmutableEList(func() []any {
+			values := make([]any, len(notes))
+			for i, note := range notes {
+				values[i] = note
+			}
+			return values
+		}()))
+		processor := NewProcessor(ProcessorPackages([]ecore.EPackage{m.pkg}))
+		resource := processor.GetResourceSet().CreateResource(ecore.NewURI("root.xml"))
+		resource.GetContents().Add(root)
+		processor.SaveToString(resource, map[string]any{OPTION_EXTENDED_META_DATA: NewExtendedMetaData()})
+		require.True(t, resource.GetErrors().Empty())
+		return resource
+	}
+
+	resource := save(newNote("first", true), newNote("second", true), newNote("third", false))
+	require.Equal(t, 1, resource.GetWarnings().Size())
+	assert.Contains(t, resource.GetWarnings().Get(0).(ecore.EDiagnostic).GetMessage(),
+		"An object of class Note is saved with both the text of feature text and child elements")
+
+	assert.True(t, save(newNote("only text", false), newNote("", true)).GetWarnings().Empty())
+}
+
 // A scalar attribute declared kind="element" is written as a child element.
 func TestXMLEncoderKindElementAttributeIsAChildElement(t *testing.T) {
 	m := newKindsModel()

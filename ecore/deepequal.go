@@ -9,7 +9,10 @@
 
 package ecore
 
-import "reflect"
+import (
+	"math"
+	"reflect"
+)
 
 type deepEqual struct {
 	objects map[EObject]EObject
@@ -122,7 +125,7 @@ func (dE *deepEqual) equalsPrimitiveList(l1 EList, l2 EList) bool {
 	for i := range size {
 		p1 := l1.Get(i)
 		p2 := l2.Get(i)
-		if !reflect.DeepEqual(p1, p2) {
+		if !equalAttributeValues(p1, p2) {
 			return false
 		}
 	}
@@ -158,8 +161,25 @@ func (dE *deepEqual) equalsAttribute(eObj1 EObject, eObj2 EObject, eAttribute EA
 		l2 := value2.(EList)
 		return dE.equalsPrimitiveList(l1, l2)
 	} else {
-		return reflect.DeepEqual(value1, value2)
+		return equalAttributeValues(value1, value2)
 	}
+}
+
+// equalAttributeValues compares two attribute values as reflect.DeepEqual, except that two NaN of
+// the same float type are equal, as EMF compares the values with equals and Java's Double.equals
+// (Float.equals) is true for two NaN: a NaN attribute made Equals(o, Copy(o)) false (audit B12).
+func equalAttributeValues(value1 any, value2 any) bool {
+	switch v1 := value1.(type) {
+	case float64:
+		if v2, isFloat64 := value2.(float64); isFloat64 && math.IsNaN(v1) && math.IsNaN(v2) {
+			return true
+		}
+	case float32:
+		if v2, isFloat32 := value2.(float32); isFloat32 && math.IsNaN(float64(v1)) && math.IsNaN(float64(v2)) {
+			return true
+		}
+	}
+	return reflect.DeepEqual(value1, value2)
 }
 
 func (dE *deepEqual) equalsReference(eObj1 EObject, eObj2 EObject, eReference EReference) bool {

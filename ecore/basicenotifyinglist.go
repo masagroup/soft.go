@@ -233,21 +233,29 @@ func (list *BasicENotifyingList) DoInsert(index int, object any) {
 	list.createAndDispatchNotification(notifications, ADD, nil, object, index)
 }
 
+// DoInsertAll inserts the elements of l at index. The elements are read once, before the
+// insertion: when l is the list itself, reading it afterwards gave the list after the insertion
+// (audit B11).
 func (list *BasicENotifyingList) DoInsertAll(index int, l Collection) bool {
 	if l.Empty() {
 		return false
 	}
+	elements := l.ToArray()
+	if any(l) == list.interfaces {
+		elements = slices.Clone(elements)
+		l = NewImmutableEList(elements)
+	}
 	notifyingList := list.asInternal()
 	result := notifyingList.PerformInsertAll(index, l)
 	var notifications ENotificationChain = NewNotificationChain()
-	for it := l.Iterator(); it.HasNext(); {
-		notifications = notifyingList.InverseAdd(it.Next(), notifications)
+	for _, element := range elements {
+		notifications = notifyingList.InverseAdd(element, notifications)
 	}
 	list.createAndDispatchNotificationFn(notifications, func() ENotification {
-		if l.Size() == 1 {
-			return list.createNotification(ADD, nil, l.Iterator().Next(), index)
+		if len(elements) == 1 {
+			return list.createNotification(ADD, nil, elements[0], index)
 		} else {
-			return list.createNotification(ADD_MANY, nil, l.ToArray(), index)
+			return list.createNotification(ADD_MANY, nil, elements, index)
 		}
 	})
 	return result

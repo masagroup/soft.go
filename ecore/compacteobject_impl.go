@@ -177,8 +177,13 @@ func (o *CompactEObjectImpl) EAdapters() EList {
 	return adapters.(EList)
 }
 
+// EBasicHasAdapters is true when the object has at least one adapter, as EMF's
+// BasicNotifierImpl.eBasicHasAdapters: the empty list created by a mere read is no adapter.
 func (o *CompactEObjectImpl) EBasicHasAdapters() bool {
-	return o.hasField(adapters_flag)
+	if adapters := o.getField(adapters_flag); adapters != nil {
+		return !adapters.(EList).Empty()
+	}
+	return false
 }
 
 func (o *CompactEObjectImpl) EBasicAdapters() EList {

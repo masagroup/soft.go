@@ -361,14 +361,19 @@ func TestEStoreList_MoveObject(t *testing.T) {
 	mockObject := NewMockEObjectInternal(t)
 	mockAdapter := NewMockEAdapter(t)
 	mockFeature.EXPECT().IsUnique().Return(true).Once()
-	mockStore.EXPECT().Size(mockOwner, mockFeature).Return(0).Once()
+	mockStore.EXPECT().Size(mockOwner, mockFeature).Return(2).Once()
 	list := NewEStoreList(mockOwner, mockFeature, mockStore)
 	require.NotNil(t, list)
-	assert.Equal(t, 0, list.Size())
+	assert.Equal(t, 2, list.Size())
 
 	mockStore.EXPECT().IndexOf(mockOwner, mockFeature, 1).Return(-1).Once()
 	assert.Panics(t, func() {
 		list.MoveObject(1, 1)
+	})
+	// an index out of bounds is refused before the store is changed (audit B09)
+	mockStore.EXPECT().IndexOf(mockOwner, mockFeature, 1).Return(0).Once()
+	assert.Panics(t, func() {
+		list.MoveObject(2, 1)
 	})
 	mock.AssertExpectationsForObjects(t, mockOwner, mockFeature, mockStore, mockObject)
 
@@ -1612,4 +1617,29 @@ func TestEStoreList_AddAllCopiesTheCollection(t *testing.T) {
 	l.AddAll(source)
 	source.Clear()
 	assert.Equal(t, []any{"a", "b"}, received.ToArray())
+}
+
+// as the object lists, a scan of a cached list of proxies compares their resolutions without
+// resolving the list: no inverse, no RESOLVE, the proxy stays (audit B08)
+func TestEStoreList_IndexOf_Proxy_WithCache(t *testing.T) {
+	mockOwner := NewMockEObjectInternal(t)
+	mockReference := NewMockEReference(t)
+	mockStore := NewMockEStore(t)
+	mockObject := NewMockEObjectInternal(t)
+	mockResolved := NewMockEObjectInternal(t)
+	mockOther := NewMockEObjectInternal(t)
+	mockReference.EXPECT().IsUnique().Return(true).Once()
+	mockReference.EXPECT().IsContainment().Return(false).Once()
+	mockReference.EXPECT().IsResolveProxies().Return(true).Once()
+	mockReference.EXPECT().GetEOpposite().Return(nil).Once()
+	mockStore.EXPECT().Size(mockOwner, mockReference).Return(1).Once()
+	mockStore.EXPECT().ToArray(mockOwner, mockReference).Return([]any{mockObject}).Once()
+	list := NewEStoreList(mockOwner, mockReference, mockStore)
+	list.SetCache(true)
+
+	mockObject.EXPECT().EIsProxy().Return(true).Twice()
+	mockOwner.EXPECT().EResolveProxy(mockObject).Return(mockResolved).Twice()
+	assert.Equal(t, 0, list.IndexOf(mockResolved))
+	assert.False(t, list.Contains(mockOther))
+	assert.Equal(t, mockObject, list.GetUnResolvedList().Get(0))
 }

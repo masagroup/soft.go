@@ -146,37 +146,76 @@ func (suite *EContentsListIteratorTestSuite) TestIteratorManyEmpty() {
 	t := suite.T()
 	it := suite.it
 	mockList := NewMockEList(t)
-	mockIterator := &MockEIterator{}
 	suite.mockObject.EXPECT().EIsSet(suite.mockFeature).Once().Return(true)
 	suite.mockObject.EXPECT().EGetResolve(suite.mockFeature, false).Once().Return(mockList)
 	suite.mockFeature.EXPECT().IsMany().Once().Return(true)
-	mockList.EXPECT().Iterator().Return(mockIterator).Once()
-	mockIterator.EXPECT().HasNext().Return(false).Once()
+	mockList.EXPECT().Size().Return(0).Once()
 	assert.False(t, it.HasNext())
 	assert.False(t, it.HasNext())
 	assert.Panics(t, func() {
 		it.Next()
 	})
-	mock.AssertExpectationsForObjects(t, mockList, mockIterator)
+	mock.AssertExpectationsForObjects(t, mockList)
 }
 
 func (suite *EContentsListIteratorTestSuite) TestIteratorManyFilled() {
 	t := suite.T()
 	it := suite.it
 	mockList := NewMockEList(t)
-	mockIterator := &MockEIterator{}
 	mockResult := NewMockEObject(t)
 	suite.mockObject.EXPECT().EIsSet(suite.mockFeature).Once().Return(true)
 	suite.mockObject.EXPECT().EGetResolve(suite.mockFeature, false).Once().Return(mockList)
 	suite.mockFeature.EXPECT().IsMany().Once().Return(true)
-	mockList.EXPECT().Iterator().Return(mockIterator).Once()
-	mockIterator.EXPECT().HasNext().Return(true).Once()
-	mockIterator.EXPECT().Next().Return(mockResult).Once()
+	// the values are read by index, the size checked at each step
+	mockList.EXPECT().Size().Return(1).Times(2)
+	mockList.EXPECT().Get(0).Return(mockResult).Once()
 	assert.True(t, it.HasNext())
 	assert.Equal(t, mockResult, it.Next())
-	mock.AssertExpectationsForObjects(t, mockList, mockIterator, mockResult)
+	assert.False(t, it.HasNext())
+	mock.AssertExpectationsForObjects(t, mockList, mockResult)
 }
 
 func TestEContentsListIterator(t *testing.T) {
 	suite.Run(t, &EContentsListIteratorTestSuite{})
+}
+
+func TestEContentsListGetBounds(t *testing.T) {
+	// an index out of bounds panics with the index, as the other lists (audit B11)
+	m := newDerivedReferencesModel()
+	library := m.eFactory.Create(m.libraryClass)
+	first := m.eFactory.Create(m.itemClass)
+	second := m.eFactory.Create(m.itemClass)
+	library.EGet(m.items).(EList).AddAll(NewImmutableEList([]any{first, second}))
+	contents := library.EContents()
+	assert.Equal(t, first, contents.Get(0))
+	assert.Equal(t, second, contents.Get(1))
+	assert.PanicsWithValue(t, "Index out of bounds: index=-1 size=2", func() { contents.Get(-1) })
+	assert.PanicsWithValue(t, "Index out of bounds: index=2 size=2", func() { contents.Get(2) })
+}
+
+func TestEContentsListGetResolvesReturnedOnly(t *testing.T) {
+	// the features before the index are skipped by size: their proxies are not resolved
+	mockObject := NewMockEObject(t)
+	single := NewMockEStructuralFeature(t)
+	many := NewMockEStructuralFeature(t)
+	mockList := NewMockEList(t)
+	value := struct{}{}
+	element := struct{ id int }{1}
+	single.EXPECT().IsMany().Return(false)
+	many.EXPECT().IsMany().Return(true)
+	mockObject.EXPECT().EIsSet(single).Return(true)
+	mockObject.EXPECT().EIsSet(many).Return(true)
+	l := newEContentsList(mockObject, NewImmutableEList([]any{single, many}), true)
+
+	// in the list: the single value is read unresolved, the list element by index
+	mockObject.EXPECT().EGetResolve(single, false).Return(value).Once()
+	mockObject.EXPECT().EGetResolve(many, true).Return(mockList).Once()
+	mockList.EXPECT().Size().Return(3).Once()
+	mockList.EXPECT().Get(1).Return(element).Once()
+	assert.Equal(t, element, l.Get(2))
+
+	// the single value: resolved once found
+	mockObject.EXPECT().EGetResolve(single, false).Return(value).Once()
+	mockObject.EXPECT().EGetResolve(single, true).Return(value).Once()
+	assert.Equal(t, value, l.Get(0))
 }

@@ -10,9 +10,11 @@
 package ecore
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestBasicEListGet(t *testing.T) {
@@ -80,6 +82,28 @@ func TestBasicEListInsertAll(t *testing.T) {
 	assert.Panics(t, func() { arr.InsertAll(6, arr) })
 }
 
+func TestBasicEListAddAllEmpty(t *testing.T) {
+	// adding nothing does not change the list (audit B11)
+	arr := NewBasicEList([]any{1})
+	assert.False(t, arr.AddAll(NewEmptyImmutableEList()))
+	assert.False(t, arr.InsertAll(0, NewEmptyImmutableEList()))
+	assert.Equal(t, []any{1}, arr.ToArray())
+}
+
+func TestBasicEListInsertAllKeepsArgument(t *testing.T) {
+	// the array of the argument is read only, even with spare capacity (audit B10)
+	arr := []any{1, 2, 3, 4}
+	dst := NewBasicEList([]any{"x", "y"})
+	assert.True(t, dst.InsertAll(0, NewImmutableEList(arr[:2])))
+	assert.Equal(t, []any{1, 2, "x", "y"}, dst.ToArray())
+	assert.Equal(t, []any{1, 2, 3, 4}, arr)
+
+	// the list inserted into itself
+	self := NewBasicEList([]any{1, 2, 3})
+	assert.True(t, self.InsertAll(1, self))
+	assert.Equal(t, []any{1, 1, 2, 3, 2, 3}, self.ToArray())
+}
+
 func TestBasicEListRemoveAll(t *testing.T) {
 	arr := NewBasicEList([]any{3, 5, 7})
 	arr2 := NewBasicEList([]any{3, 5})
@@ -114,6 +138,15 @@ func TestBasicEListMoveObjectSame(t *testing.T) {
 func TestBasicEListMoveObjectInvalid(t *testing.T) {
 	arr := NewBasicEList([]any{2, 4, 6, 8, 10})
 	assert.Panics(t, func() { arr.MoveObject(1, 3) })
+}
+
+func TestBasicEListMoveObjectOutOfBounds(t *testing.T) {
+	// within the capacity but past the end: the list is unchanged (audit B09)
+	arr := NewBasicEList(make([]any, 0, 8))
+	arr.AddAll(NewImmutableEList([]any{"a", "b", "c"}))
+	assert.PanicsWithValue(t, "Index out of bounds: oldIndex=0 newIndex=5 size=3", func() { arr.MoveObject(5, "a") })
+	assert.Panics(t, func() { arr.MoveObject(-1, "a") })
+	assert.Equal(t, []any{"a", "b", "c"}, arr.ToArray())
 }
 
 func TestBasicEListMoveInvalid(t *testing.T) {
@@ -190,6 +223,17 @@ func TestBasicEListRemoveRangeInvalid(t *testing.T) {
 	assert.Panics(t, func() { arr.RemoveRange(3, 2) })
 }
 
+func TestBasicEListRemoveRangeEmptyAtEnd(t *testing.T) {
+	// [size, size) is a valid empty range (audit B11)
+	arr := NewBasicEList([]any{2, 4})
+	assert.NotPanics(t, func() { arr.RemoveRange(2, 2) })
+	assert.Equal(t, []any{2, 4}, arr.ToArray())
+	empty := NewBasicEList([]any{})
+	assert.NotPanics(t, func() { empty.RemoveRange(0, 0) })
+	assert.Panics(t, func() { arr.RemoveRange(3, 3) })
+	assert.Panics(t, func() { arr.RemoveRange(-1, 0) })
+}
+
 func TestBasicEListRemoveRangeStart(t *testing.T) {
 	arr := NewBasicEList([]any{2, 4, 6, 8, 10})
 	arr.RemoveRange(0, 2)
@@ -206,6 +250,15 @@ func TestBasicEListRemoveRangeEnd(t *testing.T) {
 	arr := NewBasicEList([]any{2, 4, 6, 8, 10})
 	arr.RemoveRange(3, 5)
 	assert.Equal(t, []any{2, 4, 6}, arr.ToArray())
+}
+
+func TestBasicEListRemoveRangeClearsTail(t *testing.T) {
+	// the removed objects are no longer reachable from the backing array (audit B10)
+	data := []any{2, 4, 6, 8, 10}
+	arr := NewBasicEList(data)
+	arr.RemoveRange(1, 3)
+	assert.Equal(t, []any{2, 8, 10}, arr.ToArray())
+	assert.Equal(t, []any{2, 8, 10, nil, nil}, data)
 }
 
 func TestBasicEListClear(t *testing.T) {
@@ -300,4 +353,35 @@ func TestBasicEListSetUnique(t *testing.T) {
 		arr.Set(0, 7)
 		assert.Equal(t, []any{7, 5, 7}, arr.ToArray())
 	}
+}
+
+type didAddRecorder struct {
+	BasicEList
+	added []any
+}
+
+func (l *didAddRecorder) DidAdd(index int, element any) {
+	l.added = append(l.added, element)
+}
+
+// the list inserted into itself reports the elements it inserted, where its callbacks read its
+// shifted array (audit B10)
+func TestBasicEList_InsertAllSelfDidAdd(t *testing.T) {
+	l := &didAddRecorder{}
+	l.data = slices.Grow([]any{"a", "b"}, 2)
+	l.SetInterfaces(l)
+	require.True(t, l.InsertAll(1, l))
+	assert.Equal(t, []any{"a", "a", "b", "b"}, l.ToArray())
+	assert.Equal(t, []any{"a", "b"}, l.added)
+}
+
+// a collection sharing the array of the list, which is not the list itself, reports the elements
+// it inserted too (audit B10)
+func TestBasicEList_InsertAllSharedArrayDidAdd(t *testing.T) {
+	l := &didAddRecorder{}
+	l.data = slices.Grow([]any{"a", "b"}, 2)
+	l.SetInterfaces(l)
+	require.True(t, l.InsertAll(1, NewImmutableEList(l.ToArray())))
+	assert.Equal(t, []any{"a", "a", "b", "b"}, l.ToArray())
+	assert.Equal(t, []any{"a", "b"}, l.added)
 }

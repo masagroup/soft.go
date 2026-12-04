@@ -53,8 +53,10 @@ func (o *BasicEObjectImpl) EAdapters() EList {
 	return o.adapters
 }
 
+// EBasicHasAdapters is true when the object has at least one adapter, as EMF's
+// BasicNotifierImpl.eBasicHasAdapters: the empty list created by a mere read is no adapter.
 func (o *BasicEObjectImpl) EBasicHasAdapters() bool {
-	return o.adapters != nil
+	return o.adapters != nil && !o.adapters.Empty()
 }
 
 func (o *BasicEObjectImpl) EBasicAdapters() EList {
@@ -82,23 +84,26 @@ func (o *BasicEObjectImpl) ESetProxyURI(uri *URI) {
 }
 
 // EContents returns a view of the values of the containment features of the class, as the
-// compact objects.
+// compact objects. The view is kept while the features are those of the current class: a new
+// class (SetEClass) or a change of the features of the class rebuilds it (audit A13).
 func (o *BasicEObjectImpl) EContents() EList {
 	properties := o.getObjectProperties()
-	if properties.contents == nil {
-		eObject := o.AsEObject()
-		properties.contents = newEContentsList(eObject, eObject.EClass().GetEContainmentFeatures(), true)
+	eObject := o.AsEObject()
+	features := eObject.EClass().GetEContainmentFeatures()
+	if properties.contents == nil || properties.contents.features != features {
+		properties.contents = newEContentsList(eObject, features, true)
 	}
 	return properties.contents
 }
 
 // ECrossReferences returns a view of the values of the cross reference features of the class, as
-// the compact objects.
+// the compact objects. The view is kept while the features are those of the current class.
 func (o *BasicEObjectImpl) ECrossReferences() EList {
 	properties := o.getObjectProperties()
-	if properties.crossReferences == nil {
-		eObject := o.AsEObject()
-		properties.crossReferences = newEContentsList(eObject, eObject.EClass().GetECrossReferenceFeatures(), true)
+	eObject := o.AsEObject()
+	features := eObject.EClass().GetECrossReferenceFeatures()
+	if properties.crossReferences == nil || properties.crossReferences.features != features {
+		properties.crossReferences = newEContentsList(eObject, features, true)
 	}
 	return properties.crossReferences
 }

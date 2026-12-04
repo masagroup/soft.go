@@ -9,6 +9,8 @@
 
 package ecore
 
+import "slices"
+
 type listCallBacks interface {
 	DidAdd(index int, elem any)
 
@@ -93,15 +95,18 @@ func (list *BasicEList) DoInsert(index int, e any) {
 	listCallbacks.DidChange()
 }
 
+// DoInsertAll inserts the elements of collection at index. The array of collection is only read:
+// appending to it wrote the tail of the list into its spare capacity (audit B10).
 func (list *BasicEList) DoInsertAll(index int, collection Collection) bool {
 	data := collection.ToArray()
-	list.data = append(list.data[:index], append(data, list.data[index:]...)...)
-	// events
+	list.data = slices.Insert(list.data, index, data...)
+	// events: data may share the array the insertion shifted (the list itself or a view of it),
+	// the inserted elements are read from the list
 	listCallbacks := list.asEListCallbacks()
-	for i, element := range data {
+	for i, element := range list.data[index : index+len(data)] {
 		listCallbacks.DidAdd(i+index, element)
-		listCallbacks.DidChange()
 	}
+	listCallbacks.DidChange()
 	return len(data) != 0
 }
 
@@ -142,8 +147,8 @@ func (list *BasicEList) DoRemove(index int) any {
 func (list *BasicEList) DoRemoveRange(fromIndex int, toIndex int) []any {
 	// backup old objects
 	objects := append([]any{}, list.data[fromIndex:toIndex]...)
-	// remove range
-	list.data = append(list.data[:fromIndex], list.data[toIndex:]...)
+	// remove range, clearing the freed tail: the removed objects are no longer reachable
+	list.data = slices.Delete(list.data, fromIndex, toIndex)
 	// events
 	listCallbacks := list.asEListCallbacks()
 	for i := toIndex - 1; i >= fromIndex; i-- {

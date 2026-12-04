@@ -203,3 +203,28 @@ func TestEAnnotation_DetailsEditedThroughEntries(t *testing.T) {
 	assert.Nil(t, details.GetValue("k"))
 	assert.Equal(t, map[any]any{}, details.ToMap())
 }
+
+// Two entries of the same key (added through the list, or read from a file): removing either one
+// keeps the key of the other (audit B07).
+func TestBasicEMap_RemoveDuplicateKey(t *testing.T) {
+	for _, removeFirst := range []bool{true, false} {
+		for _, indexed := range []bool{true, false} {
+			m := NewBasicEMap()
+			m.Put("a", 1)
+			if indexed {
+				assert.Equal(t, 1, m.GetValue("a"))
+			}
+			e1 := m.Get(0).(EMapEntry)
+			e2 := &eMapEntryImpl{key: "a", value: 2}
+			m.Add(e2)
+			var removed, kept EMapEntry = e2, e1
+			if removeFirst {
+				removed, kept = e1, e2
+			}
+			m.Remove(removed)
+			assert.Equal(t, 1, m.Size())
+			assert.True(t, m.ContainsKey("a"), "removeFirst=%v indexed=%v", removeFirst, indexed)
+			assert.Equal(t, kept.GetValue(), m.GetValue("a"), "removeFirst=%v indexed=%v", removeFirst, indexed)
+		}
+	}
+}

@@ -678,27 +678,34 @@ func (list *EStoreList) IndexOf(element any) int {
 	if state.data != nil {
 		// the elements first, then the resolutions of the proxies, which are not stored: a scan does
 		// not resolve the list (audit B08)
-		if index := slices.Index(state.data, element); index != -1 || !list.proxies {
+		if index := slices.Index(state.data, element); index != -1 || !list.scansResolutions(element) {
 			return index
 		}
-		for i, value := range state.data {
-			if eObject, _ := value.(EObject); eObject != nil && list.resolveProxy(eObject) == element {
-				return i
-			}
-		}
+		return list.indexOfResolution(state.data, element)
 	} else if state.store != nil {
-		result := state.store.IndexOf(list.owner, list.feature, element)
-		if result >= 0 {
-			return result
+		if index := state.store.IndexOf(list.owner, list.feature, element); index != -1 || !list.scansResolutions(element) {
+			return index
 		}
-		if list.proxies {
-			for i := range list.sizeOf(state) {
-				eObject, _ := state.store.Get(list.owner, list.feature, i).(EObject)
-				eResolved := list.resolveProxy(eObject)
-				if element == eResolved {
-					return i
-				}
-			}
+		// the values in one read rather than one Get by index; collected before being resolved, as
+		// a resolution may use the store, which must not be called from its iteration
+		return list.indexOfResolution(state.store.ToArray(list.owner, list.feature), element)
+	}
+	return -1
+}
+
+// scansResolutions reports whether element may be the resolution of a proxy of the list: an object
+// in a list resolving its proxies.
+func (list *EStoreList) scansResolutions(element any) bool {
+	_, isObject := element.(EObject)
+	return isObject && list.proxies
+}
+
+// indexOfResolution returns the index of the first of values whose proxy resolves to element,
+// without resolving the list.
+func (list *EStoreList) indexOfResolution(values []any, element any) int {
+	for i, value := range values {
+		if eObject, _ := value.(EObject); eObject != nil && list.resolveProxy(eObject) == element {
+			return i
 		}
 	}
 	return -1
@@ -725,15 +732,8 @@ func (list *EStoreList) Contains(element any) bool {
 	} else if state.store != nil {
 		if state.store.Contains(list.owner, list.feature, element) {
 			return true
-		} else if list.proxies {
-			for i := range list.sizeOf(state) {
-				eObject, _ := state.store.Get(list.owner, list.feature, i).(EObject)
-				eResolved := list.resolveProxy(eObject)
-				if element == eResolved {
-					return true
-				}
-			}
 		}
+		return list.scansResolutions(element) && list.indexOfResolution(state.store.ToArray(list.owner, list.feature), element) != -1
 	}
 	return false
 }

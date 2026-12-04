@@ -13,6 +13,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 	"unsafe"
 
 	"github.com/stretchr/testify/assert"
@@ -135,6 +136,8 @@ func TestLevel_ConcurrentClaims(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			for range 200 {
 				b := tc.l.newBlock()
+				var r BlockRef
+				r.p.Store(b)
 				var won atomic.Int32
 				var wg sync.WaitGroup
 				for range 8 {
@@ -143,7 +146,7 @@ func TestLevel_ConcurrentClaims(t *testing.T) {
 							won.Add(1)
 							b.publish(tc.bit)
 						} else {
-							b.await(tc.bit)
+							assert.True(t, b.await(&r, tc.bit))
 						}
 					})
 				}
@@ -153,4 +156,103 @@ func TestLevel_ConcurrentClaims(t *testing.T) {
 			}
 		})
 	}
+}
+
+// failingSizeStore is a store whose first Size, made by the load of a list, waits for release,
+// then panics, as a closed store.
+type failingSizeStore struct {
+	*hybridTestStore
+	calls   atomic.Int32
+	loading chan struct{}
+	release chan struct{}
+}
+
+func (s *failingSizeStore) Size(object EObject, feature EStructuralFeature) int {
+	if s.calls.Add(1) == 1 {
+		close(s.loading)
+		<-s.release
+		panic("store closed")
+	}
+	return s.hybridTestStore.Size(object, feature)
+}
+
+// A load of a list that panics gives its field back: the reader waiting for it and the later ones
+// load it again, they spun for ever; the fields published before are kept (audit E11).
+func TestListField_LoadPanicGivesTheFieldBack(t *testing.T) {
+	store := &failingSizeStore{hybridTestStore: newHybridTestStore(), loading: make(chan struct{}), release: make(chan struct{})}
+	o := newHybridTestObject(store)
+	o.SetName("a")
+	require.Equal(t, "a", o.GetName())
+
+	failed := make(chan any)
+	go func() {
+		defer func() { failed <- recover() }()
+		o.GetItems()
+	}()
+	<-store.loading
+	waited := make(chan EList)
+	go func() { waited <- o.GetItems() }()
+	close(store.release)
+	assert.Equal(t, "store closed", <-failed)
+
+	select {
+	case l := <-waited:
+		assert.NotNil(t, l)
+		assert.Same(t, l, o.GetItems())
+	case <-time.After(5 * time.Second):
+		require.FailNow(t, "the reader waits for ever for the list of the failed load")
+	}
+	assert.NotNil(t, o.fields.Published(1<<0), "the name is still published")
+}
+
+// hybridTestGroupClass is a class with a list of references resolving their proxies.
+var hybridTestGroupClass = sync.OnceValue(func() EClass {
+	f := GetFactory()
+	c := f.CreateEClass()
+	c.SetName("Group")
+	members := f.CreateEReference()
+	members.SetName("members")
+	members.SetEType(c)
+	members.SetUpperBound(UNBOUNDED_MULTIPLICITY)
+	members.SetResolveProxies(true)
+	c.GetEStructuralFeatures().Add(members)
+	return c
+})
+
+// hybridTestGroup is hybridTestGroupClass with the field of its list, relying on the reflective
+// methods of HybridEObjectImpl.
+type hybridTestGroup struct {
+	HybridEObjectImpl
+	fields Fields[hybridTestGroupFields]
+}
+
+type hybridTestGroupFields struct {
+	FieldsHeader
+	members EList
+}
+
+var (
+	hybridTestGroupLevel = NewLevel[hybridTestGroupFields](hybridTestGroupClass,
+		unsafe.Offsetof(hybridTestGroup{}.fields)-unsafe.Offsetof(hybridTestGroup{}.HybridEObjectImpl))
+	_                     = List(hybridTestGroupLevel, 0, 0, unsafe.Offsetof(hybridTestGroupFields{}.members))
+	hybridTestGroupLayout = NewLayout(nil, hybridTestGroupLevel)
+)
+
+func (o *hybridTestGroup) ELayout() *Layout { return hybridTestGroupLayout }
+
+// The list of references of a field read without resolving is the list that does not resolve its
+// proxies, as AbstractEObject.EGetFromID returns it (audit E12).
+func TestLayout_EGetFromIDUnresolvedList(t *testing.T) {
+	o := new(hybridTestGroup)
+	o.SetInterfaces(o)
+	o.Initialize()
+	o.SetEClass(hybridTestGroupClass())
+	o.SetEStore(newHybridTestStore())
+	members := hybridTestGroupClass().GetEStructuralFeature(0)
+
+	resolving := o.EGetResolve(members, true)
+	require.IsType(t, &EStoreList{}, resolving)
+	unresolved := o.EGetResolve(members, false)
+	assert.IsType(t, &unResolvedEStoreList{}, unresolved)
+	assert.Equal(t, resolving.(EObjectList).GetUnResolvedList(), unresolved)
 }

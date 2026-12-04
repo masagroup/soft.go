@@ -519,6 +519,26 @@ func TestEStoreEObjectImpl_DetachedKeepsItsValues(t *testing.T) {
 	}
 }
 
+// An object detached from its store keeps the lists it never read: they were created after the
+// detach, empty and without store (audit E10).
+func TestEStoreEObjectImpl_DetachedKeepsItsListsNeverRead(t *testing.T) {
+	items := hybridTestClass().GetEStructuralFeature(hybridTestItems)
+	for _, cache := range []bool{false, true} {
+		store := newHybridTestStore()
+		o := newTestEStoreEObject(cache)
+		o.SetEStore(store)
+		// in the store only, never read by the object
+		store.Add(o, items, 0, 1)
+
+		o.SetEStore(nil)
+		l := o.EGet(items).(EList)
+		assert.Equal(t, []any{1}, l.ToArray(), "cache %v", cache)
+		l.Add(2)
+		assert.Equal(t, []any{1, 2}, o.EGet(items).(EList).ToArray(), "cache %v", cache)
+		assert.Equal(t, []any{1}, store.ToArray(o, items), "cache %v: the store is left", cache)
+	}
+}
+
 func newPausingTestStore() *pausingTestStore {
 	return &pausingTestStore{hybridTestStore: newHybridTestStore(), paused: make(chan struct{}), release: make(chan struct{})}
 }

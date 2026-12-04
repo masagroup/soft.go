@@ -99,14 +99,11 @@ func (list *BasicEList) DoInsert(index int, e any) {
 // appending to it wrote the tail of the list into its spare capacity (audit B10).
 func (list *BasicEList) DoInsertAll(index int, collection Collection) bool {
 	data := collection.ToArray()
-	if any(collection) == list.interfaces {
-		// its own array, which the insertion shifts: the callbacks read a copy
-		data = slices.Clone(data)
-	}
 	list.data = slices.Insert(list.data, index, data...)
-	// events
+	// events: data may share the array the insertion shifted (the list itself or a view of it),
+	// the inserted elements are read from the list
 	listCallbacks := list.asEListCallbacks()
-	for i, element := range data {
+	for i, element := range list.data[index : index+len(data)] {
 		listCallbacks.DidAdd(i+index, element)
 	}
 	listCallbacks.DidChange()

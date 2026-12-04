@@ -374,3 +374,14 @@ func TestBasicEList_InsertAllSelfDidAdd(t *testing.T) {
 	assert.Equal(t, []any{"a", "a", "b", "b"}, l.ToArray())
 	assert.Equal(t, []any{"a", "b"}, l.added)
 }
+
+// a collection sharing the array of the list, which is not the list itself, reports the elements
+// it inserted too (audit B10)
+func TestBasicEList_InsertAllSharedArrayDidAdd(t *testing.T) {
+	l := &didAddRecorder{}
+	l.data = slices.Grow([]any{"a", "b"}, 2)
+	l.SetInterfaces(l)
+	require.True(t, l.InsertAll(1, NewImmutableEList(l.ToArray())))
+	assert.Equal(t, []any{"a", "a", "b", "b"}, l.ToArray())
+	assert.Equal(t, []any{"a", "b"}, l.added)
+}

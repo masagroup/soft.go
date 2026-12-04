@@ -5,7 +5,7 @@ go 1.27.0
 require (
 	github.com/google/uuid v1.6.0
 	github.com/masagroup/soft.go v1.17.4
-	github.com/masagroup/soft.go/codec/xmi v1.1.5
+	github.com/masagroup/soft.go/codec/xmi v1.1.6
 	github.com/masagroup/soft.go/codec/xml v1.2.6
 	github.com/oklog/ulid/v2 v2.1.2
 	github.com/stretchr/testify v1.12.1

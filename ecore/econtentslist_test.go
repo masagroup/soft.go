@@ -194,3 +194,30 @@ func TestEContentsListGetBounds(t *testing.T) {
 	assert.PanicsWithValue(t, "Index out of bounds: index=-1 size=2", func() { contents.Get(-1) })
 	assert.PanicsWithValue(t, "Index out of bounds: index=2 size=2", func() { contents.Get(2) })
 }
+
+func TestEContentsListGetResolvesReturnedOnly(t *testing.T) {
+	// the features before the index are skipped by size: their proxies are not resolved
+	mockObject := NewMockEObject(t)
+	single := NewMockEStructuralFeature(t)
+	many := NewMockEStructuralFeature(t)
+	mockList := NewMockEList(t)
+	value := struct{}{}
+	element := struct{ id int }{1}
+	single.EXPECT().IsMany().Return(false)
+	many.EXPECT().IsMany().Return(true)
+	mockObject.EXPECT().EIsSet(single).Return(true)
+	mockObject.EXPECT().EIsSet(many).Return(true)
+	l := newEContentsList(mockObject, NewImmutableEList([]any{single, many}), true)
+
+	// in the list: the single value is read unresolved, the list element by index
+	mockObject.EXPECT().EGetResolve(single, false).Return(value).Once()
+	mockObject.EXPECT().EGetResolve(many, true).Return(mockList).Once()
+	mockList.EXPECT().Size().Return(3).Once()
+	mockList.EXPECT().Get(1).Return(element).Once()
+	assert.Equal(t, element, l.Get(2))
+
+	// the single value: resolved once found
+	mockObject.EXPECT().EGetResolve(single, false).Return(value).Once()
+	mockObject.EXPECT().EGetResolve(single, true).Return(value).Once()
+	assert.Equal(t, value, l.Get(0))
+}

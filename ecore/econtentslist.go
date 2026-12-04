@@ -87,19 +87,39 @@ func newEContentsList(o EObject, features EList, resolve bool) *eContentsList {
 	}
 }
 
-// Get returns the element at index, iterating the values of the features. An index out of bounds
-// panics as the other lists: a negative one returned the first element (audit B11).
+// Get returns the element at index. A many-valued feature holding the index is the only one read
+// by index, the others are skipped by size, and only the returned element is resolved. An index out
+// of bounds panics as the other lists: a negative one returned the first element (audit B11).
 func (l *eContentsList) Get(index int) any {
 	if index >= 0 {
-		it := l.Iterator()
-		for range index {
-			if !it.HasNext() {
-				break
+		i := index
+		for _, f := range l.features.ToArray() {
+			feature := f.(EStructuralFeature)
+			isMany := feature.IsMany()
+			// reading a list resolves nothing, a single value is resolved only when returned
+			value, read := eGetIfSet(l.o, feature, l.resolve && isMany, true)
+			if !read || value == nil {
+				continue
 			}
-			it.Next()
-		}
-		if it.HasNext() {
-			return it.Next()
+			if !isMany {
+				if i == 0 {
+					if l.resolve {
+						value, _ = eGetIfSet(l.o, feature, true, true)
+					}
+					return value
+				}
+				i--
+				continue
+			}
+			values := value.(EList)
+			if size := values.Size(); i >= size {
+				i -= size
+				continue
+			}
+			if objects, _ := values.(EObjectList); objects != nil && !l.resolve {
+				values = objects.GetUnResolvedList()
+			}
+			return values.Get(i)
 		}
 	}
 	panic("Index out of bounds: index=" + strconv.Itoa(index) + " size=" + strconv.Itoa(l.Size()))

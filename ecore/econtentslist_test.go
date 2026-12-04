@@ -146,35 +146,33 @@ func (suite *EContentsListIteratorTestSuite) TestIteratorManyEmpty() {
 	t := suite.T()
 	it := suite.it
 	mockList := NewMockEList(t)
-	mockIterator := &MockEIterator{}
 	suite.mockObject.EXPECT().EIsSet(suite.mockFeature).Once().Return(true)
 	suite.mockObject.EXPECT().EGetResolve(suite.mockFeature, false).Once().Return(mockList)
 	suite.mockFeature.EXPECT().IsMany().Once().Return(true)
-	mockList.EXPECT().Iterator().Return(mockIterator).Once()
-	mockIterator.EXPECT().HasNext().Return(false).Once()
+	mockList.EXPECT().Size().Return(0).Once()
 	assert.False(t, it.HasNext())
 	assert.False(t, it.HasNext())
 	assert.Panics(t, func() {
 		it.Next()
 	})
-	mock.AssertExpectationsForObjects(t, mockList, mockIterator)
+	mock.AssertExpectationsForObjects(t, mockList)
 }
 
 func (suite *EContentsListIteratorTestSuite) TestIteratorManyFilled() {
 	t := suite.T()
 	it := suite.it
 	mockList := NewMockEList(t)
-	mockIterator := &MockEIterator{}
 	mockResult := NewMockEObject(t)
 	suite.mockObject.EXPECT().EIsSet(suite.mockFeature).Once().Return(true)
 	suite.mockObject.EXPECT().EGetResolve(suite.mockFeature, false).Once().Return(mockList)
 	suite.mockFeature.EXPECT().IsMany().Once().Return(true)
-	mockList.EXPECT().Iterator().Return(mockIterator).Once()
-	mockIterator.EXPECT().HasNext().Return(true).Once()
-	mockIterator.EXPECT().Next().Return(mockResult).Once()
+	// the values are read by index, the size checked at each step
+	mockList.EXPECT().Size().Return(1).Times(2)
+	mockList.EXPECT().Get(0).Return(mockResult).Once()
 	assert.True(t, it.HasNext())
 	assert.Equal(t, mockResult, it.Next())
-	mock.AssertExpectationsForObjects(t, mockList, mockIterator, mockResult)
+	assert.False(t, it.HasNext())
+	mock.AssertExpectationsForObjects(t, mockList, mockResult)
 }
 
 func TestEContentsListIterator(t *testing.T) {

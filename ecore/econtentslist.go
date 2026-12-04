@@ -12,16 +12,20 @@ type eContentsList struct {
 	resolve  bool
 }
 
+// eContentsListIterator iterates the values of the features: a single value, or the values of a
+// list read by index.
 type eContentsListIterator struct {
-	next          any
-	values        EIterator
 	l             *eContentsList
-	prepared      int
+	features      []any
+	values        EList // the list of the current many-valued feature
+	index         int   // the index of the next value in values
+	next          any
 	featureCursor int
+	prepared      int // 0: to prepare, 1: no next, 2: next prepared
 }
 
 func (it *eContentsListIterator) Next() any {
-	if it.prepared > 1 || it.HasNext() {
+	if it.prepared == 2 || it.HasNext() {
 		it.prepared = 0
 		return it.next
 	}
@@ -29,54 +33,52 @@ func (it *eContentsListIterator) Next() any {
 }
 
 func (it *eContentsListIterator) HasNext() bool {
-	switch it.prepared {
-	case 2:
+	if it.prepared != 0 {
+		return it.prepared == 2
+	}
+	if values := it.values; values != nil && it.index < values.Size() {
+		it.next = values.Get(it.index)
+		it.index++
+		it.prepared = 2
 		return true
-	case 1:
-		return false
-	default:
-		features := it.l.features
-		resolve := it.l.resolve
-		o := it.l.o
-		if it.values == nil || !it.values.HasNext() {
-			// no feature list or feature list iterator is finished
-			for it.featureCursor < features.Size() {
-				feature := features.Get(it.featureCursor).(EStructuralFeature)
-				it.featureCursor++
-				if value, read := eGetIfSet(o, feature, resolve, true); read {
-					if feature.IsMany() {
-						// list of values
-						values := value.(EList)
-						// get unresolved list if object list and not resolved iterator
-						if objectList, _ := value.(EObjectList); objectList != nil && !resolve {
-							values = objectList.GetUnResolvedList()
-						}
-						if itValues := values.Iterator(); itValues.HasNext() {
-							// we have a value
-							it.values = itValues
-							it.next = itValues.Next()
-							it.prepared = 2
-							return true
-						}
-					} else if value != nil {
-						// we have a value
-						it.values = nil
-						it.next = value
-						it.prepared = 2
-						return true
-					}
-				}
+	}
+	l := it.l
+	for it.featureCursor < len(it.features) {
+		feature := it.features[it.featureCursor].(EStructuralFeature)
+		it.featureCursor++
+		value, read := eGetIfSet(l.o, feature, l.resolve, true)
+		if !read {
+			continue
+		}
+		if feature.IsMany() {
+			if values := l.values(value); values.Size() > 0 {
+				it.values = values
+				it.next = values.Get(0)
+				it.index = 1
+				it.prepared = 2
+				return true
 			}
+		} else if value != nil {
 			it.values = nil
-			it.next = nil
-			it.prepared = 1
-			return false
-		} else {
-			it.next = it.values.Next()
+			it.next = value
 			it.prepared = 2
 			return true
 		}
 	}
+	it.values = nil
+	it.next = nil
+	it.prepared = 1
+	return false
+}
+
+// values returns the list of a many-valued feature, its unresolved view when the list does not
+// resolve
+func (l *eContentsList) values(value any) EList {
+	values := value.(EList)
+	if objects, _ := values.(EObjectList); objects != nil && !l.resolve {
+		return objects.GetUnResolvedList()
+	}
+	return values
 }
 
 func newEContentsList(o EObject, features EList, resolve bool) *eContentsList {
@@ -162,8 +164,8 @@ func (l *eContentsList) Empty() bool {
 
 // Contains return if an array contains or not an element
 func (l *eContentsList) Contains(elem any) bool {
-	for it := l.Iterator(); it.HasNext(); {
-		if e := it.Next(); e == elem {
+	for e := range l.All() {
+		if e == elem {
 			return true
 		}
 	}
@@ -173,8 +175,8 @@ func (l *eContentsList) Contains(elem any) bool {
 // IndexOf return the index on an element in an array, else return -1
 func (l *eContentsList) IndexOf(elem any) int {
 	index := 0
-	for it := l.Iterator(); it.HasNext(); {
-		if e := it.Next(); e == elem {
+	for e := range l.All() {
+		if e == elem {
 			return index
 		}
 		index++
@@ -184,14 +186,26 @@ func (l *eContentsList) IndexOf(elem any) int {
 
 // Iterator through the array
 func (l *eContentsList) Iterator() EIterator {
-	return &eContentsListIterator{l: l}
+	return &eContentsListIterator{l: l, features: l.features.ToArray()}
 }
 
-// Range iterator
+// All yields the values of the features, without an iterator
 func (l *eContentsList) All() iter.Seq[any] {
 	return func(yield func(any) bool) {
-		for it := l.Iterator(); it.HasNext(); {
-			if !yield(it.Next()) {
+		for _, f := range l.features.ToArray() {
+			feature := f.(EStructuralFeature)
+			value, read := eGetIfSet(l.o, feature, l.resolve, true)
+			if !read {
+				continue
+			}
+			if feature.IsMany() {
+				values := l.values(value)
+				for i := 0; i < values.Size(); i++ {
+					if !yield(values.Get(i)) {
+						return
+					}
+				}
+			} else if value != nil && !yield(value) {
 				return
 			}
 		}
@@ -200,9 +214,9 @@ func (l *eContentsList) All() iter.Seq[any] {
 
 // ToArray convert to array
 func (l *eContentsList) ToArray() []any {
-	arr := []any{}
-	for it := l.Iterator(); it.HasNext(); {
-		arr = append(arr, it.Next())
+	arr := make([]any, 0, l.Size())
+	for e := range l.All() {
+		arr = append(arr, e)
 	}
 	return arr
 }

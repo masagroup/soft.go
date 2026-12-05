@@ -895,3 +895,20 @@ func TestHybridEObjectImpl_UnsettableSetToDefault(t *testing.T) {
 		}
 	}
 }
+
+// A value field reads whether its feature is unsettable once, for the typed sets of the value it
+// has: the lookup of the feature is not paid by each of them.
+func TestValueField_IsUnsettableCached(t *testing.T) {
+	for _, test := range []struct {
+		field      *ValueField[int]
+		unsettable bool
+		cached     uint32
+	}{
+		{hybridUnsettableCountField, true, unsettableYes},
+		{hybridTestCountField, false, unsettableNo},
+	} {
+		assert.Equal(t, test.unsettable, test.field.isUnsettable())
+		assert.Equal(t, test.cached, test.field.unsettable.Load())
+		assert.Equal(t, test.unsettable, test.field.isUnsettable())
+	}
+}

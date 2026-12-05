@@ -315,11 +315,38 @@ func (l *Level) without(b *FieldsHeader, clear uint64) *FieldsHeader {
 // ValueField is the typed field of a single-valued feature of a comparable type T.
 type ValueField[T comparable] struct {
 	fieldInfo
+	// unsettable caches whether the feature is unsettable (isUnsettable), read by each typed set
+	// of the value the field has: unsettableUnknown until the first one.
+	unsettable atomic.Uint32
+}
+
+const (
+	unsettableUnknown uint32 = iota
+	unsettableNo
+	unsettableYes
+)
+
+// isUnsettable reports whether the feature of the field is unsettable, read once from the feature:
+// the features of a generated class, which have typed fields, do not change.
+func (d *ValueField[T]) isUnsettable() bool {
+	switch d.unsettable.Load() {
+	case unsettableNo:
+		return false
+	case unsettableYes:
+		return true
+	}
+	unsettable := d.level.features()[d.index].IsUnsettable()
+	if unsettable {
+		d.unsettable.Store(unsettableYes)
+	} else {
+		d.unsettable.Store(unsettableNo)
+	}
+	return unsettable
 }
 
 // Value registers the field of the single-valued feature id at bit in l, at offset in the block.
 func Value[T comparable](l *Level, id int, bit int, offset uintptr, flags FieldFlags) *ValueField[T] {
-	f := &ValueField[T]{fieldInfo{level: l, id: id, bit: 1 << bit, index: bit, offset: offset, flags: flags}}
+	f := &ValueField[T]{fieldInfo: fieldInfo{level: l, id: id, bit: 1 << bit, index: bit, offset: offset, flags: flags}}
 	l.add(f, &f.fieldInfo)
 	return f
 }
@@ -379,7 +406,7 @@ func (d *ValueField[T]) Get(o HybridRoot, r *BlockRef) T {
 // setting an unsettable feature to it sets it (audit E08).
 func (d *ValueField[T]) Set(o HybridRoot, r *BlockRef, value T) {
 	if b := r.p.Load(); b != nil && b.has(d.bit) && *at[T](b, d.offset) == value && o.ESetsUnchanged() &&
-		!d.level.features()[d.index].IsUnsettable() {
+		!d.isUnsettable() {
 		return
 	}
 	o.ESetField(d.id, value)

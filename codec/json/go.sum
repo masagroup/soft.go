@@ -1,7 +1,7 @@
 github.com/google/uuid v1.6.0 h1:NIvaJDMOsjHA8n1jAhLSgzrAzy1Hgr+hNrb57e+94F0=
 github.com/google/uuid v1.6.0/go.mod h1:TIyPZe4MgqvfeYDBFedMoGGpEw/LqOeaOT+nhxU+yHo=
-github.com/masagroup/soft.go v1.17.4 h1:4AB6+3L5A6x4DLpkOlSFRagl6VV+VIqJliiSdkCHxWI=
-github.com/masagroup/soft.go v1.17.4/go.mod h1:svUR+vbiqOJsjqIv5qt+j05dD2kWD6iteBX77Kz5hJ4=
+github.com/masagroup/soft.go v1.17.5 h1:ZndrytFtlPb1rht2tQQy370jW0mQ7OoXXycy9NdyXfs=
+github.com/masagroup/soft.go v1.17.5/go.mod h1:svUR+vbiqOJsjqIv5qt+j05dD2kWD6iteBX77Kz5hJ4=
 github.com/masagroup/soft.go/codec/xmi v1.1.6 h1:7emdCuY7WpROh2YmxNQLjuOZfZO7Q16bhPPz9VEA22E=
 github.com/masagroup/soft.go/codec/xmi v1.1.6/go.mod h1:PBQSdaOIfcbd3UZcdTcKLU9zZDFCVQhBLPgMymxRYCA=
 github.com/masagroup/soft.go/codec/xml v1.2.6 h1:xzLSQvf/LCc6K9d3xqGbbvzdIoKR5eJvw2Kv/7IMZ/A=

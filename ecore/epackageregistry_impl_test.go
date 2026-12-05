@@ -34,6 +34,32 @@ func TestMockEPackageRegistryImpl_UnRegisterPackage(t *testing.T) {
 	mock.AssertExpectationsForObjects(t, p)
 }
 
+// UnregisterPackage removes the package given, not another package of its nsURI, and finds it under
+// the nsURI it was registered with (port of soft.ts audit D14)
+func TestEPackageRegistryImpl_UnregisterPackageGiven(t *testing.T) {
+	newPackage := func(nsURI string) EPackage {
+		p := GetFactory().CreateEPackage()
+		p.SetNsURI(nsURI)
+		return p
+	}
+	rp := NewEPackageRegistryImpl()
+	registered := newPackage("uri")
+	rp.RegisterPackage(registered)
+	// another package of the same nsURI leaves the registered one
+	rp.UnregisterPackage(newPackage("uri"))
+	assert.Equal(t, registered, rp.GetPackage("uri"))
+	// a package whose nsURI changed after its registration is found under its old nsURI
+	registered.SetNsURI("changed")
+	rp.UnregisterPackage(registered)
+	assert.Nil(t, rp.GetPackage("uri"))
+	assert.Nil(t, rp.GetPackage("changed"))
+	// the package of its nsURI is removed
+	other := newPackage("other")
+	rp.RegisterPackage(other)
+	rp.UnregisterPackage(other)
+	assert.Nil(t, rp.GetPackage("other"))
+}
+
 func TestMockEPackageRegistryImpl_RegisterPutPackage(t *testing.T) {
 	rp := NewEPackageRegistryImpl()
 	p := NewMockEPackage(t)

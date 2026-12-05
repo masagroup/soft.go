@@ -80,6 +80,15 @@ type Decoder struct {
 	loadPackages bool
 	// whether the objects decoded may be in a containment cycle (see decodeReferencedObject)
 	containmentToCheck bool
+	// the ids of the objects decoded, set in the id manager of the resource once the decoding
+	// succeeded
+	ids []decodedID
+}
+
+// decodedID is an object decoded and its id.
+type decodedID struct {
+	object ecore.EObject
+	id     any
 }
 
 func NewDecoder(resource ecore.EResource, r io.Reader, options map[string]any) *Decoder {
@@ -162,6 +171,9 @@ func (d *Decoder) DecodeResource() {
 			return
 		}
 	}
+	if err = d.setIDs(); err != nil {
+		return
+	}
 
 	// add objects to resource
 	d.resource.GetContents().AddAll(ecore.NewImmutableEList(objects))
@@ -186,6 +198,7 @@ func (d *Decoder) decodeObjectWithChecks() (ecore.EObject, error) {
 	}
 	decoded := len(d.objects)
 	d.containmentToCheck = false
+	d.ids = d.ids[:0]
 	eObject, err := d.decodeObject()
 	if err != nil {
 		return nil, err
@@ -202,7 +215,25 @@ func (d *Decoder) decodeObjectWithChecks() (ecore.EObject, error) {
 			return nil, err
 		}
 	}
+	if err := d.setIDs(); err != nil {
+		return nil, err
+	}
 	return eObject, nil
+}
+
+// setIDs sets the ids of the objects decoded in the id manager of the resource, once the decoding
+// and its checks succeeded: a failed decoding left the ids of its objects in the id manager, which
+// then gave objects that are nowhere (port of soft.ts audit C13).
+func (d *Decoder) setIDs() error {
+	defer func() { d.ids = d.ids[:0] }()
+	if objectIDManager := d.resource.GetObjectIDManager(); objectIDManager != nil {
+		for _, decoded := range d.ids {
+			if err := objectIDManager.SetID(decoded.object, decoded.id); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 // checkContainment returns an error if an object among objects is in a containment cycle, or
@@ -515,10 +546,8 @@ func (d *Decoder) decodeObject() (ecore.EObject, error) {
 				if err != nil {
 					return nil, err
 				}
-				if objectIDManager := d.resource.GetObjectIDManager(); objectIDManager != nil {
-					if err := objectIDManager.SetID(eObject, objectID); err != nil {
-						return nil, err
-					}
+				if d.resource.GetObjectIDManager() != nil {
+					d.ids = append(d.ids, decodedID{object: eObject, id: objectID})
 				}
 				decodedInt, err := d.decodeInt()
 				if err != nil {

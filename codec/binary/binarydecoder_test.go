@@ -153,6 +153,29 @@ func TestBinaryDecoder_ComplexWithID(t *testing.T) {
 
 }
 
+// a failed decoding leaves no id in the id manager: the ids of its objects were set while they were
+// decoded, and the id manager then gave objects that are nowhere (port of soft.ts audit C13)
+func TestBinaryDecoder_FailedDecodingSetsNoID(t *testing.T) {
+	ePackage := loadPackage("library.complex.ecore")
+	require.NotNil(t, ePackage)
+	data, err := os.ReadFile("testdata/library.complex.id.bin")
+	require.NoError(t, err)
+
+	idManager := ecore.NewUUIDManager()
+	eResource := ecore.NewEResourceImpl()
+	eResource.SetURI(ecore.NewURI("testdata/library.complex.id.bin"))
+	eResource.SetObjectIDManager(idManager)
+	eResourceSet := ecore.NewEResourceSetImpl()
+	eResourceSet.GetResources().Add(eResource)
+	eResourceSet.GetPackageRegistry().RegisterPackage(ePackage)
+
+	// the input ends before its last object: the ids of the first ones are decoded
+	NewDecoder(eResource, bytes.NewReader(data[:len(data)-1]), nil).DecodeResource()
+	require.False(t, eResource.GetErrors().Empty())
+	assert.Nil(t, idManager.GetEObject(uuid.MustParse("dc48710b-0e2e-419f-94fb-178c7fc1370b")))
+	assert.Nil(t, idManager.GetEObject(uuid.MustParse("75aa92db-b419-4259-93c4-0e542d33aa35")))
+}
+
 func TestBinaryDecoder_SimpleWithEDataTypeList(t *testing.T) {
 	// load package
 	ePackage := loadPackage("library.datalist.ecore")

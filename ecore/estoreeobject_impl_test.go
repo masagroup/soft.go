@@ -875,3 +875,63 @@ func TestEStoreEObjectImpl_ContainerReadBeforeStore(t *testing.T) {
 	o.SetEStore(store) // no SetContainer: the store keeps its container
 	assert.Equal(t, container, o.EInternalContainer())
 }
+
+// defaultingTestStore is a hybridTestStore that returns the default value of a single feature not
+// set, as the sqlite store does.
+type defaultingTestStore struct {
+	*hybridTestStore
+}
+
+func (s *defaultingTestStore) Get(object EObject, feature EStructuralFeature, index int) any {
+	if value := s.hybridTestStore.Get(object, feature, index); value != nil || index != NO_INDEX {
+		return value
+	}
+	return feature.GetDefaultValue()
+}
+
+// an unsettable feature of an object with a store is set when the store says so: its value read
+// unset, the default value, was cached and counted as set (port of soft.ts audit C05)
+func TestEStoreEObject_UnsettableIsSetByStore(t *testing.T) {
+	eClass := GetFactory().CreateEClass()
+	eClass.SetName("Unsettable")
+	count := GetFactory().CreateEAttribute()
+	count.SetName("count")
+	count.SetEType(GetPackage().GetEInt())
+	count.SetUnsettable(true)
+	eClass.GetEStructuralFeatures().Add(count)
+
+	for _, object := range []struct {
+		name      string
+		newObject func(store EStore) EObjectInternal
+	}{
+		{"compact", func(store EStore) EObjectInternal { return newTestCompactEStoreEObject(store) }},
+		{"store/cache", func(store EStore) EObjectInternal {
+			o := NewEStoreEObjectImpl(true)
+			o.SetEStore(store)
+			return o
+		}},
+		{"store/no cache", func(store EStore) EObjectInternal {
+			o := NewEStoreEObjectImpl(false)
+			o.SetEStore(store)
+			return o
+		}},
+	} {
+		t.Run(object.name, func(t *testing.T) {
+			store := &defaultingTestStore{newHybridTestStore()}
+			o := object.newObject(store)
+			o.(interface{ SetEClass(EClass) }).SetEClass(eClass)
+
+			// read unset
+			assert.Equal(t, 0, o.EGet(count))
+			assert.False(t, o.EIsSet(count))
+			// set to its default value
+			o.ESet(count, 0)
+			assert.True(t, o.EIsSet(count))
+			// unset
+			o.EUnset(count)
+			assert.False(t, o.EIsSet(count))
+			assert.Equal(t, 0, o.EGet(count))
+			assert.False(t, o.EIsSet(count))
+		})
+	}
+}

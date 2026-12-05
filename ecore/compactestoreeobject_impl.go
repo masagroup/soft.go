@@ -202,17 +202,25 @@ func (o *CompactEStoreEObjectImpl) EDynamicSet(dynamicFeatureID int, value any) 
 }
 
 func (o *CompactEStoreEObjectImpl) EDynamicIsSet(dynamicFeatureID int) bool {
-	if cached := o.cachedValue(dynamicFeatureID); cached != nil {
-		return isSetValue(o.EClass().GetEStructuralFeature(dynamicFeatureID), cached)
-	}
-
 	feature := o.EClass().GetEStructuralFeature(dynamicFeatureID)
+	cached := o.cachedValue(dynamicFeatureID)
+	if cached != nil && !isSetKnownByStore(feature) {
+		return isSetValue(feature, cached)
+	}
 	if !feature.IsTransient() {
 		if store := o.getStore(); store != nil {
 			return store.IsSet(o.AsEObject(), feature)
 		}
 	}
-	return false
+	return cached != nil && isSetValue(feature, cached)
+}
+
+// isSetKnownByStore reports whether only the store, when the object has one, tells whether feature
+// is set: a single valued unsettable feature, not transient. Its cached value may be the default
+// value a store returns for it unset, as the sqlite store does, which isSetValue counts as set: a
+// read of the feature made it set (port of soft.ts audit C05).
+func isSetKnownByStore(feature EStructuralFeature) bool {
+	return feature.IsUnsettable() && !feature.IsMany() && !feature.IsTransient()
 }
 
 // isSetValue reports whether the cached value of a feature is set, as a store reports it once

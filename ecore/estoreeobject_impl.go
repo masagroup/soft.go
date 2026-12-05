@@ -238,14 +238,21 @@ func (o *EStoreEObjectImpl) ClearCache() {
 // that needs the object, as the store writer encoding it
 
 func (o *EStoreEObjectImpl) EDynamicIsSet(dynamicFeatureID int) bool {
-	if cached := o.getCached(dynamicFeatureID); cached != nil {
-		return isSetValue(o.eDynamicFeature(dynamicFeatureID), cached)
+	var eFeature EStructuralFeature
+	cached := o.getCached(dynamicFeatureID)
+	if cached != nil {
+		// an unsettable feature is set when the store says so (see isSetKnownByStore)
+		if eFeature = o.eDynamicFeature(dynamicFeatureID); !isSetKnownByStore(eFeature) {
+			return isSetValue(eFeature, cached)
+		}
 	}
 	if store := o.config.Load().getStore(); store != nil {
-		eFeature := o.eDynamicFeature(dynamicFeatureID)
+		if eFeature == nil {
+			eFeature = o.eDynamicFeature(dynamicFeatureID)
+		}
 		return store.IsSet(o.AsEObject(), eFeature)
 	}
-	return false
+	return cached != nil && isSetValue(eFeature, cached)
 }
 
 func (o *EStoreEObjectImpl) EDynamicGet(dynamicFeatureID int) any {

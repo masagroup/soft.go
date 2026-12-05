@@ -3,7 +3,7 @@ module github.com/masagroup/soft.go/codec/json
 go 1.27.0
 
 require (
-	github.com/masagroup/soft.go v1.17.4
+	github.com/masagroup/soft.go v1.17.5
 	github.com/masagroup/soft.go/codec/xmi v1.1.6
 	github.com/masagroup/soft.go/codec/xml v1.2.6
 	github.com/stretchr/testify v1.12.1

@@ -65,6 +65,17 @@ func TestEStructuralFeatureExtGetDefaultValue(t *testing.T) {
 	}
 }
 
+// the default value follows the data type of the feature: a type changed in the same package kept the
+// default value created for the former one (port of soft.ts audit D11)
+func TestEStructuralFeatureExtGetDefaultValue_TypeChanged(t *testing.T) {
+	a := GetFactory().CreateEAttribute()
+	a.SetEType(GetPackage().GetEInt())
+	a.SetDefaultValueLiteral("1")
+	assert.Equal(t, 1, a.GetDefaultValue())
+	a.SetEType(GetPackage().GetEString())
+	assert.Equal(t, "1", a.GetDefaultValue())
+}
+
 func TestEStructuralFeatureExtSetDefaultValue(t *testing.T) {
 	{
 		o := newEStructuralFeatureExt()

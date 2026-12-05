@@ -19,11 +19,12 @@ type EStructuralFeatureExt struct {
 	defaultValue atomic.Pointer[structuralFeatureDefaultValue]
 }
 
-// structuralFeatureDefaultValue is a default value and the factory that created it. It is never
-// changed once published.
+// structuralFeatureDefaultValue is a default value, and the factory and the data type it was
+// created with. It is never changed once published.
 type structuralFeatureDefaultValue struct {
-	factory EFactory
-	value   any
+	factory  EFactory
+	dataType EDataType
+	value    any
 }
 
 func newEStructuralFeatureExt() *EStructuralFeatureExt {
@@ -46,8 +47,11 @@ func (eStructuralFeature *EStructuralFeatureExt) GetDefaultValue() any {
 	} else if eDataType, _ := eType.(EDataType); eDataType != nil {
 		current := eStructuralFeature.defaultValue.Load()
 		if ePackage := eType.GetEPackage(); ePackage != nil {
-			if factory := ePackage.GetEFactoryInstance(); current == nil || factory != current.factory {
-				next := &structuralFeatureDefaultValue{factory: factory}
+			// the default value of another data type is created again: a type changed in the same
+			// package kept the default value of the former type (port of soft.ts audit D11; EMF
+			// checks the factory only, and has the same defect)
+			if factory := ePackage.GetEFactoryInstance(); current == nil || factory != current.factory || eDataType != current.dataType {
+				next := &structuralFeatureDefaultValue{factory: factory, dataType: eDataType}
 				if eDataType.IsSerializable() {
 					next.value = createDefaultValue(factory, eDataType, defaultValueLiteral)
 				}

@@ -232,6 +232,46 @@ func TestEFactoryExt_InvalidLiteral(t *testing.T) {
 	assert.Equal(t, 12, eFactory.CreateFromString(eDataType, "12"))
 }
 
+// The whitespace around a float or a double is ignored, as EMF reads them with new Double(String)
+// or Double.valueOf, which trim it: " 10" is in SWORD physical data. An integer keeps refusing it,
+// as Integer does.
+func TestEFactoryExt_FloatLiteralWhitespace(t *testing.T) {
+	for _, test := range []struct {
+		instanceTypeName string
+		value            any
+	}{
+		{"float64", 10.0},
+		{"double", 10.0},
+		{"java.lang.Double", 10.0},
+		{"float32", float32(10)},
+		{"float", float32(10)},
+		{"java.lang.Float", float32(10)},
+	} {
+		eFactory, eDataType := newConversionDataType(test.instanceTypeName)
+		for _, literal := range []string{" 10", "10 ", "\t10\n", " 10 "} {
+			assert.Equal(t, test.value, eFactory.CreateFromString(eDataType, literal), "%v %q", test.instanceTypeName, literal)
+		}
+		assert.Panics(t, func() { eFactory.CreateFromString(eDataType, " ") }, test.instanceTypeName)
+	}
+	eFactory, eDataType := newConversionDataType("int")
+	assert.Panics(t, func() { eFactory.CreateFromString(eDataType, " 10") })
+}
+
+// The Ecore float data types ignore the whitespace around their literal, as EMF
+// EcoreFactoryImpl (Double.valueOf, Float.valueOf); the integer and decimal ones keep refusing it,
+// as Integer.valueOf and new BigDecimal.
+func TestEcoreFactory_FloatLiteralWhitespace(t *testing.T) {
+	f := GetFactory()
+	p := GetPackage()
+	assert.Equal(t, 10.0, f.CreateFromString(p.GetEDouble(), " 10"))
+	assert.Equal(t, 10.0, f.CreateFromString(p.GetEDoubleObject(), "10\t"))
+	assert.Equal(t, float32(10), f.CreateFromString(p.GetEFloat(), " 10 "))
+	assert.Equal(t, float32(10), f.CreateFromString(p.GetEFloatObject(), "\n10"))
+	assert.Panics(t, func() { f.CreateFromString(p.GetEInt(), " 10") })
+	assert.Panics(t, func() { f.CreateFromString(p.GetELong(), " 10") })
+	assert.Panics(t, func() { f.CreateFromString(p.GetEBigDecimal(), " 10") })
+}
+
 // The unsigned, byte, character, rune and date types of a dynamic package are converted both ways.
 func TestEFactoryExt_MoreTypesRoundTrip(t *testing.T) {
 	date := time.Date(2026, 12, 3, 10, 11, 12, 345000000, time.UTC)

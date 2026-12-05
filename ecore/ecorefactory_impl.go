@@ -670,7 +670,8 @@ func (ecoreFactoryImpl *EcoreFactoryImpl) convertEDateToString(eDataType EDataTy
 }
 
 func (ecoreFactoryImpl *EcoreFactoryImpl) createEDoubleFromString(eDataType EDataType, literalValue string) any {
-	value, err := strconv.ParseFloat(literalValue, 64)
+	// the whitespace around the number is ignored, as Java Double.valueOf and Float.valueOf trim it (String.trim)
+	value, err := strconv.ParseFloat(strings.TrimFunc(literalValue, func(r rune) bool { return r <= ' ' }), 64)
 	if err != nil {
 		panic(fmt.Errorf("the value '%v' is not a valid literal of 'EDouble': %w", literalValue, err))
 	}
@@ -689,7 +690,8 @@ func (ecoreFactoryImpl *EcoreFactoryImpl) convertEDoubleToString(eDataType EData
 }
 
 func (ecoreFactoryImpl *EcoreFactoryImpl) createEDoubleObjectFromString(eDataType EDataType, literalValue string) any {
-	value, err := strconv.ParseFloat(literalValue, 64)
+	// the whitespace around the number is ignored, as Java Double.valueOf and Float.valueOf trim it (String.trim)
+	value, err := strconv.ParseFloat(strings.TrimFunc(literalValue, func(r rune) bool { return r <= ' ' }), 64)
 	if err != nil {
 		panic(fmt.Errorf("the value '%v' is not a valid literal of 'EDoubleObject': %w", literalValue, err))
 	}
@@ -708,7 +710,8 @@ func (ecoreFactoryImpl *EcoreFactoryImpl) convertEDoubleObjectToString(eDataType
 }
 
 func (ecoreFactoryImpl *EcoreFactoryImpl) createEFloatFromString(eDataType EDataType, literalValue string) any {
-	value, err := strconv.ParseFloat(literalValue, 32)
+	// the whitespace around the number is ignored, as Java Double.valueOf and Float.valueOf trim it (String.trim)
+	value, err := strconv.ParseFloat(strings.TrimFunc(literalValue, func(r rune) bool { return r <= ' ' }), 32)
 	if err != nil {
 		panic(fmt.Errorf("the value '%v' is not a valid literal of 'EFloat': %w", literalValue, err))
 	}
@@ -727,7 +730,8 @@ func (ecoreFactoryImpl *EcoreFactoryImpl) convertEFloatToString(eDataType EDataT
 }
 
 func (ecoreFactoryImpl *EcoreFactoryImpl) createEFloatObjectFromString(eDataType EDataType, literalValue string) any {
-	value, err := strconv.ParseFloat(literalValue, 32)
+	// the whitespace around the number is ignored, as Java Double.valueOf and Float.valueOf trim it (String.trim)
+	value, err := strconv.ParseFloat(strings.TrimFunc(literalValue, func(r rune) bool { return r <= ' ' }), 32)
 	if err != nil {
 		panic(fmt.Errorf("the value '%v' is not a valid literal of 'EFloatObject': %w", literalValue, err))
 	}

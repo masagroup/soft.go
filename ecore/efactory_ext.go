@@ -90,11 +90,11 @@ func (eFactory *EFactoryExt) CreateFromString(eDataType EDataType, literalValue 
 	instanceTypeName := getInstanceTypeName(eDataType)
 	switch instanceTypeName {
 	case "float64", "java.lang.Double", "double":
-		value, err := strconv.ParseFloat(literalValue, 64)
+		value, err := strconv.ParseFloat(trimJavaWhitespace(literalValue), 64)
 		check(err)
 		return value
 	case "float32", "java.lang.Float", "float":
-		value, err := strconv.ParseFloat(literalValue, 32)
+		value, err := strconv.ParseFloat(trimJavaWhitespace(literalValue), 32)
 		check(err)
 		return float32(value)
 	case "int", "java.lang.Integer":
@@ -212,6 +212,13 @@ var dateLayouts = []string{
 	"2006-01-02T15:04:05",
 	"2006-01-02T15:04",
 	"2006-01-02",
+}
+
+// trimJavaWhitespace removes the characters up to U+0020 around literalValue, as Java String.trim:
+// EMF reads a float or a double with new Double(String) or Double.valueOf (Float the same), which
+// ignore them, and an integer with Integer, which does not.
+func trimJavaWhitespace(literalValue string) string {
+	return strings.TrimFunc(literalValue, func(r rune) bool { return r <= ' ' })
 }
 
 func (eFactory *EFactoryExt) ConvertToString(eDataType EDataType, instanceValue any) string {

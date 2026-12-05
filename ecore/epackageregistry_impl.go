@@ -39,8 +39,19 @@ func (r *EPackageRegistryImpl) RegisterPackage(pack EPackage) {
 	r.packages.Store(pack.GetNsURI(), pack)
 }
 
+// UnregisterPackage removes pack, not another package of its nsURI, and finds it under the nsURI
+// it was registered with when its nsURI changed since: it removed the entry of the nsURI of pack,
+// whichever package it held, and left pack under its old nsURI (port of soft.ts audit D14).
 func (r *EPackageRegistryImpl) UnregisterPackage(pack EPackage) {
-	r.packages.Delete(pack.GetNsURI())
+	if r.packages.CompareAndDelete(pack.GetNsURI(), pack) {
+		return
+	}
+	r.packages.Range(func(nsURI, value any) bool {
+		if value == pack {
+			r.packages.CompareAndDelete(nsURI, pack)
+		}
+		return true
+	})
 }
 
 func (r *EPackageRegistryImpl) PutPackage(nsURI string, pack EPackage) {

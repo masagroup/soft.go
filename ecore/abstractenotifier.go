@@ -122,6 +122,16 @@ func (l *notifierAdapterList) DidRemove(index int, elem any) {
 	adapter.UnSetTarget(notifier)
 }
 
+// DidSet removes the replaced adapter from the notifier and adds the new one: the replaced one kept
+// its target, without REMOVING_ADAPTER, and the new one got none, so a content adapter put in place
+// by Set did not spread (soft.ts audit A11; EMF's EAdapterList has the same defect).
+func (l *notifierAdapterList) DidSet(index int, newElem any, oldElem any) {
+	if newElem != oldElem {
+		l.DidRemove(index, oldElem)
+		l.DidAdd(index, newElem)
+	}
+}
+
 // DidClear removes each old adapter as DidRemove, as EMF's AbstractEList.didClear: the adapters
 // were neither told nor unset (audit A09).
 func (l *notifierAdapterList) DidClear(oldObjects []any) {

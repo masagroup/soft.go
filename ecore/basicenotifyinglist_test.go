@@ -428,6 +428,24 @@ func TestBasicENotifyingList_Unsettable(t *testing.T) {
 	assert.False(t, l.IsSet())
 }
 
+// the UNSET of an unsettable list notifies its set state before the unset: the clear marks the
+// list set, and a list never set notified true -> false (soft.ts audit A09)
+func TestBasicNotifyingListUnsetNotifiesOldIsSet(t *testing.T) {
+	for _, set := range []bool{false, true} {
+		l := newNotifyingListTest(t)
+		l.unsettable = true
+		l.isSet = set
+		l.mockNotifier.EXPECT().ENotify(mock.MatchedBy(func(n ENotification) bool {
+			return n.GetEventType() == REMOVE_MANY
+		})).Once()
+		l.mockNotifier.EXPECT().ENotify(mock.MatchedBy(func(n ENotification) bool {
+			return n.GetEventType() == UNSET && n.GetOldValue() == set && n.GetNewValue() == false
+		})).Once()
+		l.Unset()
+		assert.False(t, l.IsSet())
+	}
+}
+
 func TestBasicNotifyingListAddAllItself(t *testing.T) {
 	// the notification has the added elements, not the list after the insertion (audit B11)
 	l := newNotifyingListTestFromData(t, []any{1, 2})

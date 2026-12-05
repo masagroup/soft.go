@@ -79,6 +79,41 @@ func TestNotifierAdaptersClear(t *testing.T) {
 	assert.False(t, child.EAdapters().Contains(content), "the content adapter is removed from the contents")
 }
 
+// EAdapters().Set removes the replaced adapter from the notifier and adds the new one: the replaced
+// one kept its target, and the new one got none (soft.ts audit A11)
+func TestNotifierAdaptersSet(t *testing.T) {
+	node := GetFactory().CreateEClass()
+	node.SetName("Node")
+	kids := GetFactory().CreateEReference()
+	kids.SetName("kids")
+	kids.SetEType(node)
+	kids.SetUpperBound(-1)
+	kids.SetContainment(true)
+	node.GetEStructuralFeatures().Add(kids)
+	root := NewDynamicEObjectImpl()
+	root.SetEClass(node)
+	child := NewDynamicEObjectImpl()
+	child.SetEClass(node)
+	root.EGet(kids).(EList).Add(child)
+
+	plain := NewMockEAdapter(t)
+	plain.EXPECT().SetTarget(root).Once()
+	root.EAdapters().Add(plain)
+
+	plain.EXPECT().NotifyChanged(mock.MatchedBy(func(n ENotification) bool {
+		return n.GetEventType() == REMOVING_ADAPTER && n.GetOldValue() == plain && n.GetNotifier() == root
+	})).Once()
+	plain.EXPECT().UnSetTarget(root).Once()
+	content := NewEContentAdapter()
+	root.EAdapters().Set(0, content)
+	assert.True(t, child.EAdapters().Contains(content), "the content adapter spreads to the contents")
+
+	// the same adapter set again stays in place
+	root.EAdapters().Set(0, content)
+	assert.True(t, root.EAdapters().Contains(content))
+	assert.True(t, child.EAdapters().Contains(content))
+}
+
 type benchNotifyAdapter struct {
 	AbstractEAdapter
 	count int

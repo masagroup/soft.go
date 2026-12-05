@@ -168,10 +168,12 @@ func (list *BasicENotifyingList) IsSet() bool {
 }
 
 // Unset clears the list (EUnsettableList) and, for an unsettable feature, makes it unset and
-// notifies UNSET, from the old set state to false.
+// notifies UNSET, from the old set state to false. The old state is read before the clear, which
+// marks the list set: a list never set notified true -> false (soft.ts audit A09; EMF's
+// EcoreEList.Generic.unset reads it after the clear, and has the same defect).
 func (list *BasicENotifyingList) Unset() {
-	list.asEList().Clear()
 	oldIsSet := list.isSet
+	list.asEList().Clear()
 	list.isSet = false
 	if list.unsettable {
 		list.createAndDispatchNotification(nil, UNSET, oldIsSet, false, NO_INDEX)
